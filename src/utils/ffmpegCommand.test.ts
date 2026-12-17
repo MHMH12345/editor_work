@@ -117,6 +117,91 @@ test('buildFfmpegArgs applies CRF, resolution scale, and audio controls on conve
   assert.ok(args.includes('-movflags'));
 });
 
+test('frame-accurate audio trims keep codecs compatible with the original container', () => {
+  const baseTrim: TrimConfig = {
+    enabled: true,
+    startSec: 1,
+    endSec: 4,
+    precision: 'frame_accurate',
+  };
+
+  const flacArgs = buildFfmpegArgs({
+    inputPath: '/tmp/source.flac',
+    outputPath: '/tmp/trimmed.flac',
+    media: {
+      hasVideo: false,
+      hasAudio: true,
+      durationSec: 10,
+      videoCodec: undefined,
+      audioCodec: 'flac',
+    },
+    mode: 'trim',
+    trim: baseTrim,
+    quality: baseQuality,
+  });
+  assert.equal(flacArgs[flacArgs.indexOf('-c:a') + 1], 'flac');
+  assert.ok(!flacArgs.includes('aac'));
+
+  const wavArgs = buildFfmpegArgs({
+    inputPath: '/tmp/source.wav',
+    outputPath: '/tmp/trimmed.wav',
+    media: {
+      hasVideo: false,
+      hasAudio: true,
+      durationSec: 10,
+      videoCodec: undefined,
+      audioCodec: 'pcm_s16le',
+    },
+    mode: 'trim',
+    trim: baseTrim,
+    quality: baseQuality,
+  });
+  assert.equal(wavArgs[wavArgs.indexOf('-c:a') + 1], 'pcm_s16le');
+});
+
+test('frame-accurate video trims choose codecs suitable for AVI and animated GIF', () => {
+  const trim: TrimConfig = {
+    enabled: true,
+    startSec: 1,
+    endSec: 4,
+    precision: 'frame_accurate',
+  };
+  const aviArgs = buildFfmpegArgs({
+    inputPath: '/tmp/source.avi',
+    outputPath: '/tmp/trimmed.avi',
+    media: {
+      hasVideo: true,
+      hasAudio: true,
+      durationSec: 10,
+      videoCodec: 'mpeg4',
+      audioCodec: 'mp3',
+    },
+    mode: 'trim',
+    trim,
+    quality: baseQuality,
+  });
+  assert.equal(aviArgs[aviArgs.indexOf('-c:v') + 1], 'libxvid');
+  assert.equal(aviArgs[aviArgs.indexOf('-c:a') + 1], 'libmp3lame');
+
+  const gifArgs = buildFfmpegArgs({
+    inputPath: '/tmp/source.gif',
+    outputPath: '/tmp/trimmed.gif',
+    media: {
+      hasVideo: true,
+      hasAudio: false,
+      durationSec: 10,
+      videoCodec: 'gif',
+      audioCodec: undefined,
+    },
+    mode: 'trim',
+    trim,
+    quality: baseQuality,
+  });
+  const filter = gifArgs[gifArgs.indexOf('-vf') + 1];
+  assert.ok(filter.includes('palettegen'));
+  assert.ok(gifArgs.includes('-loop'));
+});
+
 test('canStreamCopyToContainer detects compatible MKV to MP4 copy', () => {
   assert.equal(
     canStreamCopyToContainer(

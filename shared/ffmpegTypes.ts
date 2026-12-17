@@ -164,6 +164,8 @@ export interface ComposeTextClip {
   xPct: number;
   yPct: number;
   pngDataUrl?: string;
+  fadeInSec?: number;
+  fadeOutSec?: number;
 }
 
 export interface ComposeAudioClip {

@@ -2044,6 +2044,22 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               {pxPerSec >= 1000 ? `${(1000 / pxPerSec).toFixed(2)} ms/px` : `${Math.round(pxPerSec)} px/s`}
             </span>
             <button type="button" onClick={() => setSnapEnabled((value) => !value)} title="تشغيل أو إيقاف الالتقاط للشبكة" className={`px-2 py-1 rounded border text-[10px] ${snapEnabled ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-[#141A26] border-[#232B3A] text-slate-400'}`}>Snap {snapEnabled ? 'ON' : 'OFF'}</button>
+            <label className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+              <span>الفاصل</span>
+              <select
+                aria-label="فاصل شبكة الالتقاط"
+                value={snapInterval}
+                onChange={(e) => setSnapInterval(Number(e.target.value))}
+                className="rounded border border-[#30394A] bg-[#141A26] px-1.5 py-1 text-[10px] text-slate-200"
+              >
+                <option value={0.1}>0.1s</option>
+                <option value={0.25}>0.25s</option>
+                <option value={0.5}>0.5s</option>
+                <option value={1}>1s</option>
+                <option value={2}>2s</option>
+                <option value={5}>5s</option>
+              </select>
+            </label>
             <button type="button" onClick={fitTimelineToView} title="إظهار المشروع كاملًا (Shift+4)" className="px-2 py-1 rounded bg-[#141A26] hover:bg-[#1E2738] border border-[#232B3A] text-[10px] text-emerald-300">ملاءمة الكل</button>
             <button
               type="button"

@@ -216,7 +216,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     const wrap = timelineScrollRef.current;
     if (!wrap || totalDurationSec <= 0) return;
     const availableWidth = Math.max(120, wrap.clientWidth - 48);
-    const fitScale = Math.max(8, Math.min(4000, availableWidth / totalDurationSec));
+    const fitScale = Math.max(0.05, Math.min(4000, availableWidth / totalDurationSec));
     setPxPerSec(fitScale);
     requestAnimationFrame(() => {
       const current = timelineScrollRef.current;
@@ -275,7 +275,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     const wrap = timelineScrollRef.current;
     if (!wrap) return;
     const oldScale = pxPerSec;
-    const nextScale = Math.max(8, Math.min(4000, Math.round(oldScale * (direction > 0 ? 1.18 : 1 / 1.18))));
+    const nextScale = Math.max(0.05, Math.min(4000, Math.round(oldScale * (direction > 0 ? 1.18 : 1 / 1.18) * 1000) / 1000));
     if (nextScale === oldScale) return;
 
     // Keep the playhead's exact time centered while zooming.
@@ -1084,7 +1084,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     selected?.track === 'a1' ? a1Clips.find((c) => c.id === selected.id) || null : null;
 
   const trackWidthPx = Math.max(600, Math.round(totalDurationSec * pxPerSec));
-  const rulerStepSec = pxPerSec >= 2500 ? 0.001 : pxPerSec >= 900 ? 0.01 : pxPerSec >= 300 ? 0.05 : pxPerSec >= 180 ? 0.1 : pxPerSec >= 110 ? 0.5 : pxPerSec >= 55 ? 1 : pxPerSec >= 25 ? 2 : 5;
+  const rulerStepSec = pxPerSec >= 2500 ? 0.001 : pxPerSec >= 900 ? 0.01 : pxPerSec >= 300 ? 0.05 : pxPerSec >= 180 ? 0.1 : pxPerSec >= 110 ? 0.5 : pxPerSec >= 55 ? 1 : pxPerSec >= 25 ? 2 : pxPerSec >= 8 ? 5 : pxPerSec >= 4 ? 10 : pxPerSec >= 2 ? 20 : pxPerSec >= 1 ? 60 : pxPerSec >= 0.5 ? 120 : pxPerSec >= 0.2 ? 300 : 600;
   const rulerTicks: number[] = [];
   for (let t = 0; t <= totalDurationSec + rulerStepSec / 2 && rulerTicks.length < 3000; t += rulerStepSec) {
     rulerTicks.push(Number(t.toFixed(2)));
@@ -2196,7 +2196,15 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             ref={timelineScrollRef}
             dir="ltr"
             data-testid="premiere-timeline-scroll"
-            onScroll={(e) => { savedTimelineScrollLeft.current = e.currentTarget.scrollLeft; }}
+            onScroll={(e) => {
+              const scrollLeft = e.currentTarget.scrollLeft;
+              savedTimelineScrollLeft.current = scrollLeft;
+              try {
+                const raw = localStorage.getItem(TIMELINE_STORAGE_KEY);
+                const saved = raw ? JSON.parse(raw) as Record<string, unknown> : {};
+                localStorage.setItem(TIMELINE_STORAGE_KEY, JSON.stringify({ ...saved, scrollLeft }));
+              } catch {}
+            }}
             onWheel={(e) => {
               if (e.ctrlKey) {
                 e.preventDefault();
@@ -2205,7 +2213,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                 const pointerX = e.clientX - rect.left + wrap.scrollLeft;
                 const anchorSec = pointerX / pxPerSec;
                 const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
-                const nextScale = Math.max(8, Math.min(4000, pxPerSec * factor));
+                const nextScale = Math.max(0.05, Math.min(4000, pxPerSec * factor));
                 setPxPerSec(nextScale);
                 requestAnimationFrame(() => { wrap.scrollLeft = Math.max(0, anchorSec * nextScale - (e.clientX - rect.left)); });
               } else if (e.shiftKey) {
@@ -2322,7 +2330,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               {/* Track T1: Text Clips */}
               <div style={{ height: `${trackHeight}px` }} className="relative border-b border-[#1A212E]">
                 {textClips.map((txt) => {
-                  const isSel = selected?.track === 't1' && selected.id === txt.id;
+                  const isSel = selectedIds.includes(txt.id) || (selected?.track === 't1' && selected.id === txt.id);
                   return (
                     <div
                       key={txt.id}
@@ -2381,7 +2389,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               <div style={{ height: `${trackHeight}px` }} className="relative border-b border-[#1A212E]">
                 {v2Overlays.map((ov) => {
                   const media = mediaById.get(ov.mediaId);
-                  const isSel = selected?.track === 'v2' && selected.id === ov.id;
+                  const isSel = selectedIds.includes(ov.id) || (selected?.track === 'v2' && selected.id === ov.id);
                   return (
                     <div
                       key={ov.id}

@@ -25,6 +25,8 @@ export interface ResolvedTextLayerInput {
   pngPath: string;
   startSec: number;
   durationSec: number;
+  fadeInSec?: number;
+  fadeOutSec?: number;
 }
 
 export interface ResolvedAudioInput extends ComposeAudioClip {
@@ -255,8 +257,14 @@ export function buildComposeArgs(params: {
 
     const txtLabel = `txt_${idx}`;
     const nextVideoLabel = `vstep_${++stepIdx}`;
+    const fadeIn = Math.max(0, Math.min(dur, txt.fadeInSec ?? 0));
+    const fadeOut = Math.max(0, Math.min(dur, txt.fadeOutSec ?? 0));
+    const alphaFilters = [
+      fadeIn > 0 ? `fade=t=in:st=0:d=${fadeIn.toFixed(3)}:alpha=1` : '',
+      fadeOut > 0 ? `fade=t=out:st=${Math.max(0, dur - fadeOut).toFixed(3)}:d=${fadeOut.toFixed(3)}:alpha=1` : '',
+    ].filter(Boolean).join(',');
     filterParts.push(
-      `[${idx}:v]format=rgba,setpts=PTS-STARTPTS+${startSec.toFixed(3)}/TB[${txtLabel}]`
+      `[${idx}:v]format=rgba${alphaFilters ? ',' + alphaFilters : ''},setpts=PTS-STARTPTS+${startSec.toFixed(3)}/TB[${txtLabel}]`
     );
     filterParts.push(
       `[${currentVideoLabel}][${txtLabel}]overlay=0:0:enable='between(t,${startSec.toFixed(3)},${endSec.toFixed(3)})':eof_action=pass[${nextVideoLabel}]`

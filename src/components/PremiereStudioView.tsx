@@ -2226,7 +2226,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
             <span className="font-mono-tabular text-[11px] text-amber-400 w-16 text-center">
-              {pxPerSec >= 1000 ? `${(1000 / pxPerSec).toFixed(2)} ms/px` : `${Math.round(pxPerSec)} px/s`}
+              {pxPerSec >= 1000 ? `${(1000 / pxPerSec).toFixed(2)} ms/px` : pxPerSec < 1 ? `${pxPerSec.toFixed(2)} px/s` : `${Math.round(pxPerSec)} px/s`}
             </span>
             <button type="button" onClick={() => setSnapEnabled((value) => !value)} title="تشغيل أو إيقاف الالتقاط للشبكة" className={`px-2 py-1 rounded border text-[10px] ${snapEnabled ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-[#141A26] border-[#232B3A] text-slate-400'}`}>Snap {snapEnabled ? 'ON' : 'OFF'}</button>
             <label className="inline-flex items-center gap-1 text-[10px] text-slate-400">

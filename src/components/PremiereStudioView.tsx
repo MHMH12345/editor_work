@@ -670,9 +670,6 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     };
   }, [stageDrag]);
 
-  const safeSnapInterval = Math.max(0.01, Number(snapInterval) || 0.5);
-  const snapTime = (value: number) => snapEnabled ? Math.max(0, Math.round(value / safeSnapInterval) * safeSnapInterval) : Math.max(0, value);
-
   // Return the exact selection that the drag should move, including the item
   // being added by Ctrl/Shift-click in this same pointer event.
   const updateDragSelection = (id: string, additive: boolean): string[] => {

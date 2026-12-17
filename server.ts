@@ -461,11 +461,34 @@ function streamFileWithRanges(
   const range = req.headers.range;
 
   if (range) {
-    const parts = range.replace(/bytes=/, '').split('-');
-    const start = parseInt(parts[0], 10);
-    const end = parts[1] ? parseInt(parts[1], 10) : total - 1;
+    const match = /^bytes=(\\d*)-(\\d*)$/i.exec(range.trim());
+    if (!match || (!match[1] && !match[2]) || total <= 0) {
+      res.status(416).set('Content-Range', `bytes */${total}`).end();
+      return;
+    }
 
-    if (Number.isNaN(start) || start >= total || end >= total) {
+    let start: number;
+    let end: number;
+    if (!match[1]) {
+      const suffixLength = Number(match[2]);
+      if (!Number.isSafeInteger(suffixLength) || suffixLength <= 0) {
+        res.status(416).set('Content-Range', `bytes */${total}`).end();
+        return;
+      }
+      start = Math.max(0, total - suffixLength);
+      end = total - 1;
+    } else {
+      start = Number(match[1]);
+      end = match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+    }
+
+    if (
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) ||
+      start < 0 ||
+      start >= total ||
+      end < start
+    ) {
       res.status(416).set('Content-Range', `bytes */${total}`).end();
       return;
     }
@@ -478,14 +501,15 @@ function streamFileWithRanges(
       'Content-Type': contentType,
     });
     fs.createReadStream(filePath, { start, end }).pipe(res);
-  } else {
-    res.writeHead(200, {
-      'Content-Length': total,
-      'Content-Type': contentType,
-      'Accept-Ranges': 'bytes',
-    });
-    fs.createReadStream(filePath).pipe(res);
+    return;
   }
+
+  res.writeHead(200, {
+    'Content-Length': total,
+    'Content-Type': contentType,
+    'Accept-Ranges': 'bytes',
+  });
+  fs.createReadStream(filePath).pipe(res);
 }
 
 function guessMimeType(filename: string, kind: MediaItem['kind']): string {

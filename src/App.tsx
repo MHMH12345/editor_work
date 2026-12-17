@@ -243,7 +243,11 @@ export default function App() {
 
   const handleDeleteMedia = async (id: string) => {
     try {
-      await fetch(`/api/media/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      const response = await fetch(`/api/media/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || 'تعذر حذف الملف من الخادم.');
+      }
       const remaining = mediaList.filter((m) => m.id !== id);
       setMediaList(remaining);
       if (selectedMediaId === id) {

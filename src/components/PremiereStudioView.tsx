@@ -65,7 +65,6 @@ type DragTimelineTarget = {
   origDurationSec: number;
   origLane?: number;
   groupIds?: string[];
-  accumulatedDeltaSec?: number;
 };
 
 type TimelineMarquee = {
@@ -422,6 +421,14 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       ),
     [v1Clips, v2Overlays, textClips, a1Clips]
   );
+  const timelineScaleRef = useRef(pxPerSec);
+  const timelineDurationRef = useRef(totalDurationSec);
+  const snapEnabledRef = useRef(snapEnabled);
+  const snapIntervalRef = useRef(snapInterval);
+  timelineScaleRef.current = pxPerSec;
+  timelineDurationRef.current = totalDurationSec;
+  snapEnabledRef.current = snapEnabled;
+  snapIntervalRef.current = snapInterval;
 
   // Playback clock
   useEffect(() => {
@@ -686,7 +693,93 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     const next = [...list]; [next[from], next[to]] = [next[to], next[from]]; return next;
   };
 
-  // Timeline drag (move or resize clips, or scrub playhead)
+  // Timeline drag listeners are registered once per drag. Pointer coordinates
+  // and accumulated time stay local, avoiding React state updates/rebinding the
+  // window listeners for every mouse event.
+  useEffect(() => {
+    if (!timelineDrag) return;
+
+    let lastClientX = timelineDrag.startClientX;
+    let accumulatedDeltaSec = 0;
+    const movingIds = new Set([timelineDrag.id, ...(timelineDrag.groupIds || [])]);
+    const earliestGroupStart = [
+      ...v1Clips,
+      ...v2Overlays,
+      ...textClips,
+      ...a1Clips,
+    ].reduce((earliest, clip) =>
+      movingIds.has(clip.id) ? Math.min(earliest, clip.startSec) : earliest,
+    Number.POSITIVE_INFINITY);
+
+    const onMove = (event: PointerEvent) => {
+      if (timelineDrag.mode === 'playhead') {
+        const wrap = timelineScrollRef.current;
+        if (!wrap) return;
+        const rect = wrap.getBoundingClientRect();
+        const xInTrack = event.clientX - rect.left + wrap.scrollLeft;
+        const sec = Math.max(0, Math.min(timelineDurationRef.current, xInTrack / timelineScaleRef.current));
+        setPlayheadSec(Number(sec.toFixed(3)));
+        return;
+      }
+
+      const scale = Math.max(0.05, timelineScaleRef.current);
+      const rawDeltaSec = (event.clientX - lastClientX) / scale;
+      const previousAccumulated = accumulatedDeltaSec;
+      const nextAccumulated = previousAccumulated + rawDeltaSec;
+      const interval = Math.max(0.01, Number(snapIntervalRef.current) || 0.5);
+      const snap = (value: number) => snapEnabledRef.current
+        ? Math.max(0, Math.round(value / interval) * interval)
+        : Math.max(0, value);
+      const requestedDeltaSec = timelineDrag.mode === 'move' && snapEnabledRef.current
+        ? snap(timelineDrag.origStartSec + nextAccumulated)
+          - snap(timelineDrag.origStartSec + previousAccumulated)
+        : rawDeltaSec;
+      // Clamp one shared group delta so relative offsets survive the zero boundary.
+      const deltaSec = timelineDrag.mode === 'move'
+        ? Math.max(-earliestGroupStart, requestedDeltaSec)
+        : rawDeltaSec;
+
+      const updateMovedGroup = <T extends { id: string; startSec: number }>(list: T[]): T[] => {
+        let changed = false;
+        const next = list.map((clip) => {
+          if (!movingIds.has(clip.id)) return clip;
+          changed = true;
+          return { ...clip, startSec: Math.max(0, Number((clip.startSec + deltaSec).toFixed(3))) };
+        });
+        return changed ? next : list;
+      };
+
+      const updateResize = <T extends { id: string; durationSec: number }>(list: T[]): T[] => {
+        const next = list.map((clip) => clip.id === timelineDrag.id
+          ? { ...clip, durationSec: Math.max(0.4, Number((clip.durationSec + rawDeltaSec).toFixed(3))) }
+          : clip);
+        return next;
+      };
+
+      if (timelineDrag.mode === 'move') {
+        setV1Clips(updateMovedGroup);
+        setV2Overlays(updateMovedGroup);
+        setTextClips(updateMovedGroup);
+        setA1Clips(updateMovedGroup);
+      } else if (timelineDrag.track === 'v1') setV1Clips(updateResize);
+      else if (timelineDrag.track === 'v2') setV2Overlays(updateResize);
+      else if (timelineDrag.track === 't1') setTextClips(updateResize);
+      else if (timelineDrag.track === 'a1') setA1Clips(updateResize);
+
+      lastClientX = event.clientX;
+      accumulatedDeltaSec = nextAccumulated;
+    };
+
+    const onUp = () => setTimelineDrag(null);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [timelineDrag]);
   useEffect(() => {
     if (!timelineDrag) return;
     const onMove = (e: PointerEvent) => {

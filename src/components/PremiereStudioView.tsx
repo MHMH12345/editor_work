@@ -588,8 +588,13 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
         return;
       }
 
+      // Apply only the distance since the previous pointer event. The old code
+      // repeatedly added the full distance from pointer-down to already-updated
+      // clip positions, causing accelerating / runaway movement.
       const rawDeltaSec = (e.clientX - timelineDrag.startClientX) / pxPerSec;
-      const deltaSec = timelineDrag.mode === 'move' ? snapTime(timelineDrag.origStartSec + rawDeltaSec) - timelineDrag.origStartSec : rawDeltaSec;
+      const deltaSec = timelineDrag.mode === 'move'
+        ? (snapEnabled ? Math.round(rawDeltaSec / snapInterval) * snapInterval : rawDeltaSec)
+        : rawDeltaSec;
 
       const updateBounds = <T extends { id: string; startSec: number; durationSec: number }>(
         list: T[]
@@ -599,12 +604,12 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
           if (timelineDrag.mode === 'move') {
             return {
               ...c,
-              startSec: Math.max(0, Number((c.startSec + deltaSec).toFixed(2))),
+              startSec: Math.max(0, Number((c.startSec + deltaSec).toFixed(3))),
             };
           }
           return {
             ...c,
-            durationSec: Math.max(0.4, Number((timelineDrag.origDurationSec + deltaSec).toFixed(2))),
+            durationSec: Math.max(0.4, Number((c.durationSec + deltaSec).toFixed(3))),
           };
         });
 
@@ -612,6 +617,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       if (timelineDrag.track === 'v2') setV2Overlays(updateBounds);
       if (timelineDrag.track === 't1') setTextClips(updateBounds);
       if (timelineDrag.track === 'a1') setA1Clips(updateBounds);
+      setTimelineDrag((current) => current ? { ...current, startClientX: e.clientX } : current);
     };
 
     const onUp = (e: PointerEvent) => {
@@ -626,7 +632,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
-  }, [timelineDrag, pxPerSec, totalDurationSec, isPlaying]);
+  }, [timelineDrag, pxPerSec, totalDurationSec, isPlaying, snapEnabled, snapInterval]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1994,12 +2000,10 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               <Type className="w-3.5 h-3.5 shrink-0" />
               <span>T1 نصوص</span>
             </div>
-            {Array.from({ length: Math.max(1, v2Overlays.length) }, (_, index) => (
-              <div key={v2Overlays[index]?.id || `v2-empty-${index}`} className="h-9 border-b border-[#1A212E] px-2 flex items-center gap-1.5 text-[11px] font-medium text-sky-300">
-                <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                <span>V2 GIF {index + 1}</span>
-              </div>
-            ))}
+            <div style={{ height: `${trackHeight}px` }} className="border-b border-[#1A212E] px-2 flex items-center gap-1.5 text-[11px] font-medium text-sky-300">
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>V2 GIF</span>
+            </div>
             <div className="h-10 border-b border-[#1A212E] px-2 flex items-center gap-1.5 text-[11px] font-medium text-emerald-300">
               <Film className="w-3.5 h-3.5 shrink-0" />
               <span>V1 مرئي</span>
@@ -2153,15 +2157,14 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                 })}
               </div>
 
-              {/* Independent V2 overlay tracks: one GIF per row, allowing true visual stacking. */}
-              {Array.from({ length: Math.max(1, v2Overlays.length) }, (_, index) => {
-                const ov = v2Overlays[index];
-                if (!ov) return <div key="v2-empty" className="relative h-9 border-b border-[#1A212E]" />;
-                const media = mediaById.get(ov.mediaId);
-                const isSel = selected?.track === 'v2' && selected.id === ov.id;
-                return (
-                  <div key={ov.id} style={{ height: `${trackHeight}px` }} className="relative border-b border-[#1A212E]">
+              {/* V2 is one shared GIF lane. Split pieces remain on this same lane. */}
+              <div style={{ height: `${trackHeight}px` }} className="relative border-b border-[#1A212E]">
+                {v2Overlays.map((ov) => {
+                  const media = mediaById.get(ov.mediaId);
+                  const isSel = selected?.track === 'v2' && selected.id === ov.id;
+                  return (
                     <div
+                      key={ov.id}
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         setSelected({ track: 'v2', id: ov.id });
@@ -2179,11 +2182,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                         left: `${ov.startSec * pxPerSec}px`,
                         width: `${Math.max(24, ov.durationSec * pxPerSec)}px`,
                       }}
-                      className={`absolute top-1 bottom-1 rounded px-2 flex items-center text-[11px] truncate cursor-grab active:cursor-grabbing ${
-                        isSel
-                          ? 'bg-sky-500/35 border border-sky-400 text-sky-100'
-                          : 'bg-sky-500/20 border border-sky-500/40 text-sky-200'
-                      }`}
+                      className={`absolute top-1 bottom-1 rounded px-2 flex items-center text-[11px] truncate cursor-grab active:cursor-grabbing ${isSel ? 'bg-sky-500/35 border border-sky-400 text-sky-100' : 'bg-sky-500/20 border border-sky-500/40 text-sky-200'}`}
                     >
                       <span className="truncate pr-2">{media?.originalName || 'GIF'}</span>
                       <div
@@ -2202,9 +2201,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                         className="absolute right-0 inset-y-0 w-2 cursor-ew-resize bg-sky-400/50 hover:bg-sky-300 rounded-r"
                       />
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
 
               {/* Track V1: Video & Images */}
               <div style={{ height: `${trackHeight + 4}px` }} className="relative border-b border-[#1A212E]">

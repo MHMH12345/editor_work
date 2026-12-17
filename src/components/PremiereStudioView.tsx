@@ -195,6 +195,17 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   const [playheadSec, setPlayheadSec] = useState(() => readSavedTimeline('playheadSec', 0));
   const [isPlaying, setIsPlaying] = useState(false);
   const [pxPerSec, setPxPerSec] = useState(() => readSavedTimeline('pxPerSec', 48));
+  const fitTimelineToView = () => {
+    const wrap = timelineScrollRef.current;
+    if (!wrap || totalDurationSec <= 0) return;
+    const availableWidth = Math.max(120, wrap.clientWidth - 48);
+    const fitScale = Math.max(8, Math.min(4000, availableWidth / totalDurationSec));
+    setPxPerSec(fitScale);
+    requestAnimationFrame(() => {
+      const current = timelineScrollRef.current;
+      if (current) current.scrollLeft = 0;
+    });
+  };
   const savedTimelineScrollLeft = useRef<number>(readSavedTimeline('scrollLeft', 0));
   type TimelineSnapshot = { v1Clips: ComposeVisualClip[]; v2Overlays: ComposeOverlayClip[]; textClips: ComposeTextClip[]; a1Clips: ComposeAudioClip[]; selected: SelectedRef };
   const historyRef = useRef<TimelineSnapshot[]>([]);
@@ -1647,6 +1658,28 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                 <div className="p-2 rounded bg-[#121722] border border-[#232B3A] text-slate-200 truncate">
                   <bdi dir="ltr">{mediaById.get(selectedV1.mediaId)?.originalName}</bdi>
                 </div>
+                {(() => {
+                  const media = mediaById.get(selectedV1.mediaId);
+                  if (!media) return null;
+                  return <div className="rounded bg-[#0B1019] border border-[#232B3A] p-2 text-[11px] text-slate-400 space-y-1">
+                    <div>المدة الأصلية: {media.durationSec.toFixed(2)} ث</div>
+                    {media.width && media.height ? <div>الأبعاد: {media.width} × {media.height}</div> : null}
+                    {media.fps ? <div>معدل الإطارات: {media.fps.toFixed(2)} FPS</div> : null}
+                    {media.videoCodec ? <div>ترميز الفيديو: {media.videoCodec}</div> : null}
+                    {media.audioCodec ? <div>ترميز الصوت: {media.audioCodec}</div> : null}
+                    {media.bitrate ? <div>معدل البيانات: {(media.bitrate / 1000000).toFixed(2)} Mbps</div> : null}
+                  </div>;
+                })()}
+                {(() => {
+                  const media = mediaById.get(selectedV1.mediaId);
+                  if (!media?.hasAudio || media.kind !== 'video') return null;
+                  return <div className="space-y-1">
+                    <div className="flex justify-between"><span className="text-slate-300">مستوى صوت الفيديو</span><span className="font-mono-tabular text-violet-300">{Math.round(selectedV1.volume * 100)}%</span></div>
+                    <input type="range" dir="ltr" min={0} max={2} step={0.05} value={selectedV1.volume}
+                      onChange={(e) => setV1Clips((p) => p.map((c) => c.id === selectedV1.id ? { ...c, volume: Number(e.target.value) } : c))}
+                      className="studio-range w-full" />
+                  </div>;
+                })()}
                 <div className="grid grid-cols-2 gap-2">
                   <label className="space-y-1">
                     <span className="text-[11px] text-slate-400">وقت البدء (ث)</span>
@@ -1894,6 +1927,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             <span className="font-mono-tabular text-[11px] text-amber-400 w-16 text-center">
               {pxPerSec >= 1000 ? `${(1000 / pxPerSec).toFixed(2)} ms/px` : `${Math.round(pxPerSec)} px/s`}
             </span>
+            <button type="button" onClick={fitTimelineToView} title="إظهار مدة المشروع كاملة" className="px-2 py-1 rounded bg-[#141A26] hover:bg-[#1E2738] border border-[#232B3A] text-[10px] text-emerald-300">ملاءمة الكل</button>
             <button
               type="button"
               onClick={() => zoomTimeline(1)}

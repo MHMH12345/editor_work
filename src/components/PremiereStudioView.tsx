@@ -730,13 +730,16 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       const snap = (value: number) => snapEnabledRef.current
         ? Math.max(0, Math.round(value / interval) * interval)
         : Math.max(0, value);
-      const requestedDeltaSec = timelineDrag.mode === 'move' && snapEnabledRef.current
-        ? snap(timelineDrag.origStartSec + nextAccumulated)
-          - snap(timelineDrag.origStartSec + previousAccumulated)
-        : rawDeltaSec;
-      // Clamp one shared group delta so relative offsets survive the zero boundary.
+      const requestedDeltaFromStart = (elapsedSec: number) => timelineDrag.mode === 'move' && snapEnabledRef.current
+        ? snap(timelineDrag.origStartSec + elapsedSec) - snap(timelineDrag.origStartSec)
+        : elapsedSec;
+      // Clamp cumulative movement, then apply only the difference from the last
+      // applied position. This keeps every clip aligned after the group reaches 0.
+      const minimumGroupDelta = Number.isFinite(earliestGroupStart) ? -earliestGroupStart : 0;
+      const previousAppliedDelta = Math.max(minimumGroupDelta, requestedDeltaFromStart(previousAccumulated));
+      const nextAppliedDelta = Math.max(minimumGroupDelta, requestedDeltaFromStart(nextAccumulated));
       const deltaSec = timelineDrag.mode === 'move'
-        ? Math.max(-earliestGroupStart, requestedDeltaSec)
+        ? nextAppliedDelta - previousAppliedDelta
         : rawDeltaSec;
 
       const updateMovedGroup = <T extends { id: string; startSec: number }>(list: T[]): T[] => {

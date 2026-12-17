@@ -33,7 +33,7 @@ if exist "scripts\github-sync.mjs" (
   where git >nul 2>nul
   if not errorlevel 1 (
     echo Starting GitHub live sync...
-    start "" /b cmd /c "node scripts\github-sync.mjs >> .github-sync.log 2>&1"
+    start "" /b node scripts\github-sync.mjs
   ) else (
     echo Git is not installed. GitHub live sync is disabled.
   )

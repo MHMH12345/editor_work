@@ -857,16 +857,22 @@ async function restoreUploadedMedia() {
           version?: number;
           outputFilename?: string;
           sizeBytes?: number;
+          durationSec?: number;
         };
         if (marker.version !== 1 || marker.outputFilename !== filename || marker.sizeBytes !== stat.size) {
           throw new Error('بيانات اكتمال التصدير لا تطابق الملف الموجود.');
         }
+        const item = await probeMedia(filePath, id, filename, false);
+        if (Number.isFinite(marker.durationSec) && Math.abs(item.durationSec - Number(marker.durationSec)) > 0.1) {
+          throw new Error('مدة الملف الناتج لا تطابق مدة التصدير المسجلة.');
+        }
+        mediaStore.set(id, { item, filePath });
       } else if (stat.mtimeMs >= legacyOutputCutoffMs) {
         throw new Error('ملف ناتج بدون علامة اكتمال؛ ربما توقفت عملية التصدير قبل انتهائها.');
+      } else {
+        const item = await probeMedia(filePath, id, filename, false);
+        mediaStore.set(id, { item, filePath });
       }
-
-      const item = await probeMedia(filePath, id, filename, false);
-      mediaStore.set(id, { item, filePath });
     } catch (err) {
       console.error('Could not restore output "' + filename + '":', (err as Error).message);
       removePartialOutput(filePath);

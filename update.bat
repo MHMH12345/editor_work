@@ -64,10 +64,12 @@ if "%NEED_INSTALL%"=="1" (
   echo [2/3] Dependencies unchanged. Skipping installation.
 )
 
+:UPDATE_AGAIN
 echo.
 echo [3/3] Update complete.
-echo Start the app with run.bat.
 echo.
-echo Press ENTER to close this window.
+echo Press ENTER to check for updates again.
+echo Close this window to exit.
 pause >nul
-endlocal
+cls
+goto :UPDATE_AGAIN

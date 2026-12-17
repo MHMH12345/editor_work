@@ -195,6 +195,37 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [pxPerSec, setPxPerSec] = useState(() => readSavedTimeline('pxPerSec', 48));
   const savedTimelineScrollLeft = useRef<number>(readSavedTimeline('scrollLeft', 0));
+  type TimelineSnapshot = { v1Clips: ComposeVisualClip[]; v2Overlays: ComposeOverlayClip[]; textClips: ComposeTextClip[]; a1Clips: ComposeAudioClip[]; selected: SelectedRef };
+  const historyRef = useRef<TimelineSnapshot[]>([]);
+  const historyIndexRef = useRef(-1);
+  const applyingHistoryRef = useRef(false);
+  const snapshotKeyRef = useRef('');
+  const captureSnapshot = useCallback((snapshot: TimelineSnapshot) => {
+    const key = JSON.stringify(snapshot);
+    if (applyingHistoryRef.current || key === snapshotKeyRef.current) return;
+    const next = historyRef.current.slice(0, historyIndexRef.current + 1);
+    next.push(JSON.parse(key) as TimelineSnapshot);
+    if (next.length > 100) next.shift();
+    historyRef.current = next;
+    historyIndexRef.current = next.length - 1;
+    snapshotKeyRef.current = key;
+  }, []);
+  const applyHistory = useCallback((direction: -1 | 1) => {
+    const nextIndex = historyIndexRef.current + direction;
+    if (nextIndex < 0 || nextIndex >= historyRef.current.length) return;
+    const snapshot = historyRef.current[nextIndex];
+    applyingHistoryRef.current = true;
+    historyIndexRef.current = nextIndex;
+    snapshotKeyRef.current = JSON.stringify(snapshot);
+    setV1Clips(snapshot.v1Clips);
+    setV2Overlays(snapshot.v2Overlays);
+    setTextClips(snapshot.textClips);
+    setA1Clips(snapshot.a1Clips);
+    setSelected(snapshot.selected);
+    window.setTimeout(() => { applyingHistoryRef.current = false; }, 0);
+  }, []);
+  const undoTimeline = useCallback(() => applyHistory(-1), [applyHistory]);
+  const redoTimeline = useCallback(() => applyHistory(1), [applyHistory]);
 
   // Export settings
   const [targetFormat, setTargetFormat] = useState(() => readSavedTimeline('targetFormat', 'mp4'));
@@ -232,6 +263,22 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   const [isTimelineFileOver, setIsTimelineFileOver] = useState(false);
   const [pendingDroppedFiles, setPendingDroppedFiles] = useState<string[]>([]);
 
+
+  useEffect(() => {
+    captureSnapshot({ v1Clips, v2Overlays, textClips, a1Clips, selected });
+  }, [v1Clips, v2Overlays, textClips, a1Clips, selected, captureSnapshot]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const typing = !!target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+      if (typing || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (event.key.toLowerCase() === 'z') { event.preventDefault(); event.shiftKey ? redoTimeline() : undoTimeline(); }
+      else if (event.key.toLowerCase() === 'y') { event.preventDefault(); redoTimeline(); }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [undoTimeline, redoTimeline]);
 
   // Persist the editable timeline locally so refreshes do not discard the user's work.
   useEffect(() => {
@@ -647,6 +694,13 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     };
     setTextClips((prev) => [...prev, newTxt]);
     setSelected({ track: 't1', id: uid });
+  };
+
+  const applyTextStyleToAll = () => {
+    setTextClips((prev) => prev.map((t) => ({
+      ...t, fontFamily: scriptFont, fontSize: scriptFontSize, color: scriptColor,
+      bgColor: scriptBgColor, hasBg: scriptHasBg, bold: scriptBold,
+    })));
   };
 
   const generateScriptTextClips = () => {
@@ -1175,6 +1229,12 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               )}
             </div>
 
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={undoTimeline} title="تراجع (Ctrl+Z)" className="rounded-md border border-[#344054] px-3 py-1.5 text-xs text-slate-200">↶ تراجع</button>
+              <button type="button" onClick={redoTimeline} title="إعادة (Ctrl+Y)" className="rounded-md border border-[#344054] px-3 py-1.5 text-xs text-slate-200">↷ إعادة</button>
+              <button type="button" onClick={applyTextStyleToAll} disabled={!textClips.length} className="rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-200 disabled:opacity-40">تطبيق إعدادات الخط على كل النصوص</button>
+            </div>
+
             {/* Bulk narration script builder */}
             <div className="space-y-2 rounded-lg border border-amber-500/30 bg-[#101722] p-3">
               <div className="text-xs font-bold text-amber-300">إنشاء نصوص من سكربت كامل</div>
@@ -1354,6 +1414,14 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                   )}
                 </div>
 
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-1 text-[11px] text-slate-400">تلاشي الدخول (ث)
+                    <input type="number" min={0} max={10} step={0.1} value={selectedT1.fadeInSec ?? 0} onChange={(e) => setTextClips((p) => p.map((t) => t.id === selectedT1.id ? { ...t, fadeInSec: Math.max(0, Number(e.target.value) || 0) } : t))} className="w-full rounded-md border border-[#232B3A] bg-[#121722] px-2 py-1.5 text-slate-100" />
+                  </label>
+                  <label className="space-y-1 text-[11px] text-slate-400">تلاشي الخروج (ث)
+                    <input type="number" min={0} max={10} step={0.1} value={selectedT1.fadeOutSec ?? 0} onChange={(e) => setTextClips((p) => p.map((t) => t.id === selectedT1.id ? { ...t, fadeOutSec: Math.max(0, Number(e.target.value) || 0) } : t))} className="w-full rounded-md border border-[#232B3A] bg-[#121722] px-2 py-1.5 text-slate-100" />
+                  </label>
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <label className="space-y-1">
                     <span className="text-[11px] text-slate-400">وقت البدء (ث)</span>

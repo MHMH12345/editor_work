@@ -1,5 +1,6 @@
 import type {
   ComposeAudioClip,
+  ComposeResolution,
   ComposeOverlayClip,
   ComposeTextClip,
   ComposeVisualClip,
@@ -31,13 +32,17 @@ export interface ResolvedAudioInput extends ComposeAudioClip {
 }
 
 export function computeComposeDimensions(
-  resolution: '1080p' | '720p' | 'vertical_1080'
+  resolution: ComposeResolution
 ): { width: number; height: number } {
   switch (resolution) {
     case '1080p':
       return { width: 1920, height: 1080 };
     case 'vertical_1080':
       return { width: 1080, height: 1920 };
+    case 'square_1080':
+      return { width: 1080, height: 1080 };
+    case '2160p':
+      return { width: 3840, height: 2160 };
     default:
       return { width: 1280, height: 720 };
   }
@@ -207,6 +212,9 @@ export function buildComposeArgs(params: {
     const dur = Math.max(0.1, ov.durationSec);
     const endSec = startSec + dur;
     const targetOverlayW = Math.max(24, Math.round(((ov.wPct / 100) * safeW) / 2) * 2);
+    const opacity = Math.max(0, Math.min(1, ov.opacity ?? 1));
+    const rotationDeg = ov.rotationDeg ?? 0;
+    const playbackRate = Math.max(0.25, Math.min(4, ov.playbackRate ?? 1));
 
     if (ov.kind === 'gif') {
       args.push('-ignore_loop', '0', '-i', ov.path);
@@ -228,7 +236,7 @@ export function buildComposeArgs(params: {
     const nextVideoLabel = `vstep_${++stepIdx}`;
 
     filterParts.push(
-      `[${idx}:v]trim=duration=${dur.toFixed(3)},fps=${safeFps},scale=${targetOverlayW}:-2,format=rgba,setpts=PTS-STARTPTS+${startSec.toFixed(3)}/TB[${ovLabel}]`
+      `[${idx}:v]trim=duration=${(dur * playbackRate).toFixed(3)},setpts=(PTS-STARTPTS)/${playbackRate.toFixed(3)},fps=${safeFps},scale=${targetOverlayW}:-2,format=rgba,colorchannelmixer=aa=${opacity.toFixed(3)},rotate=${rotationDeg}*PI/180:ow=rotw(iw):oh=roth(ih):c=none,setpts=PTS-STARTPTS+${startSec.toFixed(3)}/TB[${ovLabel}]`
     );
     filterParts.push(
       `[${currentVideoLabel}][${ovLabel}]overlay=x='${xExpr}':y='${yExpr}':enable='between(t,${startSec.toFixed(3)},${endSec.toFixed(3)})':eof_action=pass[${nextVideoLabel}]`

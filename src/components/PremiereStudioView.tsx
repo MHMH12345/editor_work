@@ -163,7 +163,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   onStartComposeJob,
   isSubmitting,
 }) => {
-  const [binFilter, setBinFilter] = useState<'all' | 'video' | 'image' | 'audio'>('all');
+  const [binFilter, setBinFilter] = useState<'all' | 'video' | 'image' | 'audio'>(() => readSavedTimeline('binFilter', 'all'));
   const [fonts, setFonts] = useState<SystemFontInfo[]>([
     { family: 'IBM Plex Sans Arabic', source: 'builtin' },
     { family: 'Tahoma', source: 'builtin' },
@@ -179,7 +179,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   const [textClips, setTextClips] = useState<ComposeTextClip[]>(() => readSavedTimeline('textClips', []));
   const [a1Clips, setA1Clips] = useState<ComposeAudioClip[]>(() => readSavedTimeline('a1Clips', []));
 
-  const [selected, setSelected] = useState<SelectedRef>(null);
+  const [selected, setSelected] = useState<SelectedRef>(() => readSavedTimeline('selected', null));
   const [playheadSec, setPlayheadSec] = useState(() => readSavedTimeline('playheadSec', 0));
   const [isPlaying, setIsPlaying] = useState(false);
   const [pxPerSec, setPxPerSec] = useState(() => readSavedTimeline('pxPerSec', 48));
@@ -228,14 +228,14 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   useEffect(() => {
     try {
       localStorage.setItem(TIMELINE_STORAGE_KEY, JSON.stringify({
-        v1Clips, v2Overlays, textClips, a1Clips, pxPerSec, playheadSec,
+        v1Clips, v2Overlays, textClips, a1Clips, pxPerSec, playheadSec, selected, binFilter,
         scrollLeft: timelineScrollRef.current?.scrollLeft ?? savedTimelineScrollLeft.current,
         targetFormat, resolution, crf, preset,
       }));
     } catch (error) {
       console.warn('Could not save FramePro timeline locally:', error);
     }
-  }, [v1Clips, v2Overlays, textClips, a1Clips, pxPerSec, playheadSec, targetFormat, resolution, crf, preset]);
+  }, [v1Clips, v2Overlays, textClips, a1Clips, pxPerSec, playheadSec, selected, binFilter, targetFormat, resolution, crf, preset]);
 
   useEffect(() => {
     const wrap = timelineScrollRef.current;

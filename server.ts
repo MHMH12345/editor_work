@@ -586,8 +586,8 @@ async function ensurePlayablePreview(entry: { item: MediaItem; filePath: string 
     };
   }
 
+  const tempPath = `${cachedPath}.tmp${cachedExt}`;
   const buildPromise = (async () => {
-    const tempPath = `${cachedPath}.tmp${cachedExt}`;
     const args: string[] = ['-y', '-hide_banner', '-i', filePath];
 
     if (item.kind === 'audio') {
@@ -614,6 +614,7 @@ async function ensurePlayablePreview(entry: { item: MediaItem; filePath: string 
     return cachedPath;
   })().catch((err) => {
     previewBuildPromises.delete(item.id);
+    fs.rm(tempPath, { force: true }, () => {});
     throw err;
   });
 

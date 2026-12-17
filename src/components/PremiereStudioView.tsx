@@ -36,6 +36,7 @@ import { formatTimecode } from '../utils/ffmpegCommand';
 
 interface PremiereStudioViewProps {
   mediaList: MediaItem[];
+  mediaLoaded: boolean;
   onDeleteMedia: (id: string) => Promise<void> | void;
   onUploadFiles: (files: FileList) => Promise<void>;
   isUploading: boolean;
@@ -163,6 +164,7 @@ function readSavedTimeline<T>(key: string, fallback: T): T {
 
 export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   mediaList,
+  mediaLoaded,
   onDeleteMedia,
   onUploadFiles,
   isUploading,

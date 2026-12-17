@@ -650,27 +650,43 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   };
 
   const generateScriptTextClips = () => {
-    const lines = scriptText
-      .split(/\\r?\\n/)
-      .map((line) => line.replace(/^\\s*\\d+\\s*[-.)、:]\\s*/, '').trim())
-      .filter(Boolean);
-    if (!lines.length) return;
-    const duration = Math.max(0.5, Number(scriptDuration) || 8);
-    const start = Number(playheadSec.toFixed(2));
-    const created: ComposeTextClip[] = lines.map((text, index) => ({
-      id: `script-${Date.now().toString(36)}-${index}-${Math.random().toString(36).slice(2, 6)}`,
-      text,
-      fontFamily: scriptFont,
-      fontSize: scriptFontSize,
-      color: scriptColor,
-      bgColor: scriptBgColor,
-      hasBg: scriptHasBg,
-      bold: scriptBold,
-      startSec: Number((start + index * duration).toFixed(2)),
-      durationSec: duration,
-      xPct: 50,
-      yPct: 78,
-    }));
+    const rawLines = scriptText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    const parsed = rawLines.map((line) => {
+      const match = line.match(/^\[(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?\]\s*(.*)$/);
+      if (match) {
+        const seconds = Number(match[1]) * 60 + Number(match[2]) + Number((match[3] || '0').padEnd(3, '0')) / 1000;
+        return { text: match[4].trim(), time: seconds };
+      }
+      const text = line.replace(/^\s*\d+\s*[-.)、:]\s*/, '').trim();
+      return { text, time: null as number | null };
+    }).filter((item) => item.text);
+    if (!parsed.length) return;
+    const defaultDuration = Math.max(0.5, Number(scriptDuration) || 8);
+    const baseStart = Number(playheadSec.toFixed(2));
+    const hasTimestamps = parsed.some((item) => item.time !== null);
+    const created: ComposeTextClip[] = parsed.map((item, index) => {
+      const start = hasTimestamps
+        ? baseStart + (item.time ?? (index ? (parsed[index - 1].time ?? 0) + defaultDuration : 0))
+        : baseStart + index * defaultDuration;
+      const nextTime = hasTimestamps ? parsed[index + 1]?.time : null;
+      const nextStart = nextTime !== null && nextTime !== undefined
+        ? baseStart + nextTime
+        : start + defaultDuration;
+      return {
+        id: \`script-\${Date.now().toString(36)}-\${index}-\${Math.random().toString(36).slice(2, 6)}\`,
+        text: item.text,
+        fontFamily: scriptFont,
+        fontSize: scriptFontSize,
+        color: scriptColor,
+        bgColor: scriptBgColor,
+        hasBg: scriptHasBg,
+        bold: scriptBold,
+        startSec: Number(start.toFixed(2)),
+        durationSec: Math.max(0.5, Number((nextStart - start).toFixed(2))),
+        xPct: 50,
+        yPct: 78,
+      };
+    });
     setTextClips((prev) => [...prev, ...created]);
     setSelected({ track: 't1', id: created[0].id });
     setScriptText('');
@@ -1162,11 +1178,27 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             {/* Bulk narration script builder */}
             <div className="space-y-2 rounded-lg border border-amber-500/30 bg-[#101722] p-3">
               <div className="text-xs font-bold text-amber-300">إنشاء نصوص من سكربت كامل</div>
+              <label className="flex items-center justify-center gap-2 rounded-md border border-dashed border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 cursor-pointer hover:bg-amber-500/15">
+                <Upload className="w-3.5 h-3.5" />
+                استيراد ملف TXT
+                <input
+                  type="file"
+                  accept=".txt,text/plain"
+                  className="sr-only"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const content = await file.text();
+                    setScriptText(content.replace(/^\\uFEFF/, ''));
+                    e.target.value = '';
+                  }}
+                />
+              </label>
               <textarea
                 rows={5}
                 value={scriptText}
                 onChange={(e) => setScriptText(e.target.value)}
-                placeholder={'1- تخيّل أن تقف فوق مئتي ألف طن من الفولاذ وسط المحيط الهادئ.\\n2- محركك العملاق سليم تماماً، وخزاناتك ممتلئة بالوقود حتى الحافة.'}
+                placeholder={'[0:00] تخيّل أن تقف فوق مئتي ألف طن من الفولاذ وسط المحيط الهادئ.\\n[0:04] محركك العملاق سليم تماماً، وخزاناتك ممتلئة بالوقود حتى الحافة.'}
                 className="w-full resize-y bg-[#090D14] border border-[#2A3548] rounded-md p-2 text-xs text-slate-100"
               />
               <label className="block text-[11px] text-slate-400">مدة ظهور كل جملة (ثوانٍ)</label>
@@ -1192,7 +1224,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                 <button type="button" onClick={() => setScriptHasBg(true)} className={`rounded-md border px-2 py-1.5 text-[11px] ${scriptHasBg ? 'border-amber-500 bg-amber-500/20 text-amber-200' : 'border-[#344054] text-slate-300'}`}>بخلفية</button>
                 <button type="button" onClick={generateScriptTextClips} disabled={!scriptText.trim()} className="flex-1 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-bold text-[#111827] disabled:opacity-40">إنشاء وتوزيع الجمل على التايم لاين</button>
               </div>
-              <p className="text-[10px] text-slate-500">كل سطر مرقّم يتحول إلى مقطع مستقل، ويبدأ بعد انتهاء الجملة السابقة مباشرة.</p>
+              <p className="text-[10px] text-slate-500">يدعم TXT بالتوقيت [د:ث] لتحديد بداية ونهاية كل جملة تلقائياً، أو أسطر مرقّمة تُوزّع حسب المدة المحددة.</p>
             </div>
 
             {/* Text Inspector */}

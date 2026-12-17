@@ -1695,10 +1695,12 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               <Type className="w-3.5 h-3.5 shrink-0" />
               <span>T1 نصوص</span>
             </div>
-            <div className="h-9 border-b border-[#1A212E] px-2 flex items-center gap-1.5 text-[11px] font-medium text-sky-300">
-              <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span>V2 GIF</span>
-            </div>
+            {Array.from({ length: Math.max(1, v2Overlays.length) }, (_, index) => (
+              <div key={v2Overlays[index]?.id || `v2-empty-${index}`} className="h-9 border-b border-[#1A212E] px-2 flex items-center gap-1.5 text-[11px] font-medium text-sky-300">
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>V2 GIF {index + 1}</span>
+              </div>
+            ))}
             <div className="h-10 border-b border-[#1A212E] px-2 flex items-center gap-1.5 text-[11px] font-medium text-emerald-300">
               <Film className="w-3.5 h-3.5 shrink-0" />
               <span>V1 مرئي</span>
@@ -1826,14 +1828,15 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                 })}
               </div>
 
-              {/* Track V2: GIF & Overlay Clips */}
-              <div className="relative h-9 border-b border-[#1A212E]">
-                {v2Overlays.map((ov) => {
-                  const media = mediaById.get(ov.mediaId);
-                  const isSel = selected?.track === 'v2' && selected.id === ov.id;
-                  return (
+              {/* Independent V2 overlay tracks: one GIF per row, allowing true visual stacking. */}
+              {Array.from({ length: Math.max(1, v2Overlays.length) }, (_, index) => {
+                const ov = v2Overlays[index];
+                if (!ov) return <div key="v2-empty" className="relative h-9 border-b border-[#1A212E]" />;
+                const media = mediaById.get(ov.mediaId);
+                const isSel = selected?.track === 'v2' && selected.id === ov.id;
+                return (
+                  <div key={ov.id} className="relative h-9 border-b border-[#1A212E]">
                     <div
-                      key={ov.id}
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         setSelected({ track: 'v2', id: ov.id });
@@ -1873,9 +1876,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                         className="absolute right-0 inset-y-0 w-2 cursor-ew-resize bg-sky-400/50 hover:bg-sky-300 rounded-r"
                       />
                     </div>
-                  );
-                })}
-              </div>
+                  </div>
+                );
+              })}
 
               {/* Track V1: Video & Images */}
               <div className="relative h-10 border-b border-[#1A212E]">

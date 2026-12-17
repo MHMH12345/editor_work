@@ -1077,6 +1077,13 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             <div className="flex items-center gap-2 flex-wrap">
               <div className="flex items-center gap-2 text-[11px] text-slate-300">
                 <span>مقاس الشاشة</span>
+                <select dir="rtl" value={resolution} onChange={(e) => { const value = e.target.value as ComposeResolution; setResolution(value); const d = computeComposeDimensions(value); setCanvasWidth(d.width); setCanvasHeight(d.height); }} className="bg-[#121722] border border-[#30394A] rounded-md px-2 py-1.5 text-slate-100">
+                  <option value="720p">1280×720</option>
+                  <option value="1080p">1920×1080</option>
+                  <option value="vertical_1080">1080×1920</option>
+                  <option value="square_1080">1080×1080</option>
+                  <option value="2160p">3840×2160</option>
+                </select>
                 <label className="flex items-center gap-1">العرض
                   <input type="number" min="2" max="7680" step="2" value={canvasWidth} onChange={(e) => setCanvasWidth(Math.max(2, Math.min(7680, Number(e.target.value) || 2)))} className="w-20 bg-[#121722] border border-[#30394A] rounded-md px-2 py-1.5 text-slate-100" />
                 </label>

@@ -461,7 +461,7 @@ function streamFileWithRanges(
   const range = req.headers.range;
 
   if (range) {
-    const match = /^bytes=(\\d*)-(\\d*)$/i.exec(range.trim());
+    const match = /^bytes=(\d*)-(\d*)$/i.exec(range.trim());
     if (!match || (!match[1] && !match[2]) || total <= 0) {
       res.status(416).set('Content-Range', `bytes */${total}`).end();
       return;

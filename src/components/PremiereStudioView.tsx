@@ -231,6 +231,8 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   // Export settings
   const [targetFormat, setTargetFormat] = useState(() => readSavedTimeline('targetFormat', 'mp4'));
   const [resolution, setResolution] = useState<ComposeResolution>(() => readSavedTimeline('resolution', '720p'));
+  const [canvasWidth, setCanvasWidth] = useState<number>(() => readSavedTimeline('canvasWidth', 1280));
+  const [canvasHeight, setCanvasHeight] = useState<number>(() => readSavedTimeline('canvasHeight', 720));
   const [crf, setCrf] = useState(() => readSavedTimeline('crf', 20));
   const [preset, setPreset] = useState<EncodingSpeedPreset>(() => readSavedTimeline('preset', 'veryfast'));
 
@@ -295,12 +297,12 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       localStorage.setItem(TIMELINE_STORAGE_KEY, JSON.stringify({
         v1Clips, v2Overlays, textClips, a1Clips, pxPerSec, playheadSec, selected, binFilter,
         scrollLeft: timelineScrollRef.current?.scrollLeft ?? savedTimelineScrollLeft.current,
-        targetFormat, resolution, crf, preset,
+        targetFormat, resolution, canvasWidth, canvasHeight, crf, preset,
       }));
     } catch (error) {
       console.warn('Could not save FramePro timeline locally:', error);
     }
-  }, [v1Clips, v2Overlays, textClips, a1Clips, pxPerSec, playheadSec, selected, binFilter, targetFormat, resolution, crf, preset]);
+  }, [v1Clips, v2Overlays, textClips, a1Clips, pxPerSec, playheadSec, selected, binFilter, targetFormat, resolution, canvasWidth, canvasHeight, crf, preset]);
 
   // Fetch Windows / System fonts from server
   useEffect(() => {
@@ -402,9 +404,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
 
   const activeV1Media = activeV1 ? mediaById.get(activeV1.mediaId) || null : null;
 
-  const previewAspectRatio = activeV1Media?.width && activeV1Media?.height
-    ? activeV1Media.width / activeV1Media.height
-    : resolution === 'vertical_1080' ? 9 / 16 : resolution === 'square_1080' ? 1 : 16 / 9;
+  const previewAspectRatio = Math.max(1, canvasWidth) / Math.max(1, canvasHeight);
 
   useEffect(() => {
     const area = previewAreaRef.current;
@@ -870,7 +870,8 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
 
   const handleExportCompose = async () => {
     if (isSubmitting) return;
-    const { width, height } = computeComposeDimensions(resolution);
+    const width = Math.max(2, Math.round(canvasWidth / 2) * 2);
+    const height = Math.max(2, Math.round(canvasHeight / 2) * 2);
     const renderedTexts: ComposeTextClip[] = await Promise.all(
       textClips.map(async (t) => ({
         ...t,
@@ -885,6 +886,8 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       a1Clips,
       targetFormat,
       resolution,
+      canvasWidth: width,
+      canvasHeight: height,
       crf,
       preset,
     });
@@ -1072,16 +1075,16 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               <span>شاشة العرض والتصميم المباشر</span>
             </span>
             <div className="flex items-center gap-2 flex-wrap">
-              <label className="flex items-center gap-2 text-[11px] text-slate-300">
-                <span>أبعاد الفيديو</span>
-                <select dir="rtl" value={resolution} onChange={(e) => setResolution(e.target.value as ComposeResolution)} className="bg-[#121722] border border-[#30394A] rounded-md px-2 py-1.5 text-slate-100 outline-none focus:border-amber-500">
-                  <option value="720p">HD 720p · 16:9</option>
-                  <option value="1080p">Full HD 1080p · 16:9</option>
-                  <option value="vertical_1080">عمودي · 9:16</option>
-                  <option value="square_1080">مربع · 1:1</option>
-                  <option value="2160p">4K UHD · 16:9</option>
-                </select>
-              </label>
+              <div className="flex items-center gap-2 text-[11px] text-slate-300">
+                <span>مقاس الشاشة</span>
+                <label className="flex items-center gap-1">العرض
+                  <input type="number" min="2" max="7680" step="2" value={canvasWidth} onChange={(e) => setCanvasWidth(Math.max(2, Math.min(7680, Number(e.target.value) || 2)))} className="w-20 bg-[#121722] border border-[#30394A] rounded-md px-2 py-1.5 text-slate-100" />
+                </label>
+                <label className="flex items-center gap-1">الارتفاع
+                  <input type="number" min="2" max="7680" step="2" value={canvasHeight} onChange={(e) => setCanvasHeight(Math.max(2, Math.min(7680, Number(e.target.value) || 2)))} className="w-20 bg-[#121722] border border-[#30394A] rounded-md px-2 py-1.5 text-slate-100" />
+                </label>
+                <button type="button" onClick={() => { const d = computeComposeDimensions(resolution); setCanvasWidth(d.width); setCanvasHeight(d.height); }} className="px-2 py-1 rounded border border-[#30394A] hover:border-amber-500">مقاس جاهز</button>
+              </div>
               <span className="text-[11px] text-slate-400 flex items-center gap-1"><Move className="w-3.5 h-3.5 text-amber-400" /><span>اسحب النص أو الـ GIF لتغيير موقعه</span></span>
             </div>
           </div>

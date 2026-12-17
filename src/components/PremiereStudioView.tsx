@@ -103,7 +103,7 @@ async function renderTextClipToPngDataUrl(
   const weight = clip.bold ? '700' : '500';
   const fontFamilyQuoted = clip.fontFamily.includes(' ') ? `"${clip.fontFamily}"` : clip.fontFamily;
   ctx.font = `${weight} ${scaledFontSize}px ${fontFamilyQuoted}, "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif`;
-  ctx.textAlign = 'center';
+  ctx.textAlign = clip.textAlign || 'center';
   ctx.textBaseline = 'middle';
 
   const lines = (clip.text || '').split('\n').filter((l) => l.length > 0);
@@ -119,7 +119,7 @@ async function renderTextClipToPngDataUrl(
   if (clip.hasBg) {
     const padX = Math.round(scaledFontSize * 0.55);
     const padY = Math.round(scaledFontSize * 0.3);
-    const boxX = cx - maxWidth / 2 - padX;
+    const boxX = (clip.textAlign === 'left' ? cx : clip.textAlign === 'right' ? cx - maxWidth : cx - maxWidth / 2) - padX;
     const boxY = cy - totalHeight / 2 - padY;
     const boxW = maxWidth + padX * 2;
     const boxH = totalHeight + padY * 2;
@@ -1258,11 +1258,12 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                       top: `${txt.yPct}%`,
                       transform: 'translate(-50%, -50%)',
                       fontFamily: `"${txt.fontFamily}", "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif`,
-                      fontSize: `${Math.max(10, Math.round(txt.fontSize * previewScale))}px`,
+                      fontSize: `${Math.max(1, txt.fontSize * previewScale)}px`,
                       fontWeight: txt.bold ? 700 : 500,
                       color: txt.color,
                       backgroundColor: txt.hasBg ? `${txt.bgColor}CC` : 'transparent',
                       textShadow: '0 2px 6px rgba(0,0,0,0.7)',
+                      textAlign: txt.textAlign || 'center',
                     }}
                     className={`absolute px-3 py-1 rounded-md cursor-move whitespace-pre-wrap text-center max-w-[90%] leading-snug ${
                       isSel ? 'ring-2 ring-amber-400' : 'hover:ring-1 hover:ring-amber-300/60'
@@ -1374,7 +1375,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               </select>
               <div className="grid grid-cols-2 gap-2">
                 <label className="text-[11px] text-slate-400">حجم الخط
-                  <input type="number" min={18} max={160} value={scriptFontSize} onChange={(e) => setScriptFontSize(Math.max(18, Math.min(160, Number(e.target.value) || 48)))} className="mt-1 w-full bg-[#090D14] border border-[#2A3548] rounded-md px-2 py-1.5 text-slate-100" />
+                  <input type="number" min={1} max={300} value={scriptFontSize} onChange={(e) => setScriptFontSize(Math.max(1, Math.min(300, Number(e.target.value) || 1)))} className="mt-1 w-full bg-[#090D14] border border-[#2A3548] rounded-md px-2 py-1.5 text-slate-100" />
                 </label>
                 <label className="text-[11px] text-slate-400">لون النص
                   <input type="color" value={scriptColor} onChange={(e) => setScriptColor(e.target.value)} className="mt-1 w-full h-9 bg-[#090D14] rounded-md" />
@@ -1451,8 +1452,8 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                   <input
                     type="range"
                     dir="ltr"
-                    min={18}
-                    max={120}
+                    min={1}
+                    max={300}
                     value={selectedT1.fontSize}
                     onChange={(e) =>
                       setTextClips((p) =>
@@ -1463,6 +1464,29 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                     }
                     className="studio-range w-full"
                   />
+                </div>
+
+                <div className="space-y-2 rounded-lg border border-[#232B3A] bg-[#121722] p-2.5">
+                  <div className="font-semibold text-slate-200">موضع النص ومحاذاته</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="text-slate-300">الموضع الأفقي X ({Math.round(selectedT1.xPct)}%)
+                      <input type="range" min="0" max="100" value={selectedT1.xPct} onChange={(e) => setTextClips((p) => p.map((t) => t.id === selectedT1.id ? { ...t, xPct: Number(e.target.value) } : t))} className="studio-range w-full" />
+                    </label>
+                    <label className="text-slate-300">الموضع الرأسي Y ({Math.round(selectedT1.yPct)}%)
+                      <input type="range" min="0" max="100" value={selectedT1.yPct} onChange={(e) => setTextClips((p) => p.map((t) => t.id === selectedT1.id ? { ...t, yPct: Number(e.target.value) } : t))} className="studio-range w-full" />
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(['right','center','left'] as const).map((align) => <button key={align} type="button" onClick={() => setTextClips((p) => p.map((t) => t.id === selectedT1.id ? { ...t, textAlign: align } : t))} className={`rounded border px-2 py-1.5 ${(selectedT1.textAlign || 'center') === align ? 'border-amber-500 bg-amber-500/20 text-amber-200' : 'border-[#344054] text-slate-300'}`}>{align === 'right' ? 'يمين' : align === 'left' ? 'يسار' : 'توسيط'}</button>)}
+                    <button type="button" onClick={() => setTextClips((p) => p.map((t) => t.id === selectedT1.id ? { ...t, text: t.text.replace(/\\s*\\n+\\s*/g, ' ') } : t))} className="rounded border border-[#344054] px-2 py-1.5 text-slate-300">سطر واحد</button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-slate-300">حجم دقيق (1–300 px)
+                    <input type="number" min="1" max="300" value={selectedT1.fontSize} onChange={(e) => setTextClips((p) => p.map((t) => t.id === selectedT1.id ? { ...t, fontSize: Math.max(1, Math.min(300, Number(e.target.value) || 1)) } : t))} className="w-full rounded-lg border border-[#232B3A] bg-[#121722] px-2 py-1.5 text-slate-100" />
+                  </label>
+                  <button type="button" onClick={() => setTextClips((p) => p.map((t) => t.id === selectedT1.id ? { ...t, text: t.text.replace(/\\n/g, ' ') } : t))} className="self-end rounded-lg border border-[#344054] px-2 py-2 text-slate-200">دمج الأسطر</button>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">

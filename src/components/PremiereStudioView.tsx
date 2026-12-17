@@ -180,9 +180,11 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   const [a1Clips, setA1Clips] = useState<ComposeAudioClip[]>(() => readSavedTimeline('a1Clips', []));
 
   const [selected, setSelected] = useState<SelectedRef>(null);
-  const [playheadSec, setPlayheadSec] = useState(0);
+  const [playheadSec, setPlayheadSec] = useState(() => readSavedTimeline('playheadSec', 0));
   const [isPlaying, setIsPlaying] = useState(false);
   const [pxPerSec, setPxPerSec] = useState(() => readSavedTimeline('pxPerSec', 48));
+  const savedTimelineScrollLeft = useRef<number>(readSavedTimeline('scrollLeft', 0));
+  const hasRestoredTimelineScroll = useRef(false);
 
   // Export settings
   const [targetFormat, setTargetFormat] = useState(() => readSavedTimeline('targetFormat', 'mp4'));
@@ -226,13 +228,25 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   useEffect(() => {
     try {
       localStorage.setItem(TIMELINE_STORAGE_KEY, JSON.stringify({
-        v1Clips, v2Overlays, textClips, a1Clips, pxPerSec,
+        v1Clips, v2Overlays, textClips, a1Clips, pxPerSec, playheadSec,
+        scrollLeft: timelineScrollRef.current?.scrollLeft ?? savedTimelineScrollLeft.current,
         targetFormat, resolution, crf, preset,
       }));
     } catch (error) {
       console.warn('Could not save FramePro timeline locally:', error);
     }
-  }, [v1Clips, v2Overlays, textClips, a1Clips, pxPerSec, targetFormat, resolution, crf, preset]);
+  }, [v1Clips, v2Overlays, textClips, a1Clips, pxPerSec, playheadSec, targetFormat, resolution, crf, preset]);
+
+  useEffect(() => {
+    const wrap = timelineScrollRef.current;
+    if (!wrap || hasRestoredTimelineScroll.current) return;
+    hasRestoredTimelineScroll.current = true;
+    const savedLeft = Math.max(0, savedTimelineScrollLeft.current);
+    requestAnimationFrame(() => {
+      const current = timelineScrollRef.current;
+      if (current) current.scrollLeft = Math.min(savedLeft, Math.max(0, current.scrollWidth - current.clientWidth));
+    });
+  }, []);
 
   // Fetch Windows / System fonts from server
   useEffect(() => {
@@ -392,14 +406,16 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     const wrap = timelineScrollRef.current;
     if (!wrap) return;
     const handleWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) {
+        e.preventDefault();
+        if (Math.abs(e.deltaY) >= 1) zoomTimeline(e.deltaY < 0 ? 1 : -1);
+        return;
+      }
+      // Keep ordinary wheel scrolling separate from zoom to avoid competing zoom gestures.
       if (e.shiftKey) {
         e.preventDefault();
         wrap.scrollLeft += e.deltaY || e.deltaX;
-        return;
       }
-      if (Math.abs(e.deltaY) < 1) return;
-      e.preventDefault();
-      zoomTimeline(e.deltaY < 0 ? 1 : -1);
     };
     wrap.addEventListener('wheel', handleWheel, { passive: false });
     return () => wrap.removeEventListener('wheel', handleWheel);
@@ -1616,7 +1632,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
           <div className="flex items-center gap-3">
             <span className="font-semibold text-slate-200">الشريط الزمني متعدد المسارات</span>
             <span className="text-[11px] text-slate-400 hidden sm:inline">
-              عجلة الماوس للتمرير · Shift + عجلة للتحرك يمين/شمال · Ctrl + عجلة للتكبير حتى دقة المللي ثانية · S لقص المقطع تحت المؤشر
+              عجلة الماوس للتمرير · Shift + عجلة للتحرك يمين/شمال · Ctrl + عجلة للتكبير فقط · S لقص المقطع تحت المؤشر
             </span>
           </div>
 
@@ -1683,6 +1699,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             ref={timelineScrollRef}
             dir="ltr"
             data-testid="premiere-timeline-scroll"
+            onScroll={(e) => { savedTimelineScrollLeft.current = e.currentTarget.scrollLeft; }}
             className={`flex-1 overflow-x-auto select-none bg-[#080B10] relative ${isTimelineFileOver ? 'ring-2 ring-inset ring-amber-400/80' : ''}`}
             onDragEnter={(e) => {
               if (e.dataTransfer?.types?.includes('Files')) {

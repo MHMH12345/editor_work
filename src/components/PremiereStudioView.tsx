@@ -575,7 +575,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       ? selectedIds.includes(id)
         ? selectedIds.filter((itemId) => itemId !== id)
         : [...selectedIds, id]
-      : [id];
+      : selectedIds.includes(id)
+        ? selectedIds
+        : [id];
     setSelectedIds(next);
     return next.includes(id) ? next : [id];
   };
@@ -614,9 +616,23 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       const rawDeltaSec = (e.clientX - timelineDrag.startClientX) / pxPerSec;
       const previousAccumulated = timelineDrag.accumulatedDeltaSec ?? 0;
       const nextAccumulated = previousAccumulated + rawDeltaSec;
-      const deltaSec = timelineDrag.mode === 'move' && snapEnabled
+      const requestedDeltaSec = timelineDrag.mode === 'move' && snapEnabled
         ? snapTime(timelineDrag.origStartSec + nextAccumulated)
           - snapTime(timelineDrag.origStartSec + previousAccumulated)
+        : rawDeltaSec;
+      const movingIds = new Set([timelineDrag.id, ...(timelineDrag.groupIds || [])]);
+      const earliestGroupStart = [
+        ...v1Clips,
+        ...v2Overlays,
+        ...textClips,
+        ...a1Clips,
+      ].reduce((earliest, clip) =>
+        movingIds.has(clip.id) ? Math.min(earliest, clip.startSec) : earliest,
+      Number.POSITIVE_INFINITY);
+      // Clamp the shared delta once, not each clip independently, so a group
+      // keeps its relative spacing when its first clip reaches time zero.
+      const deltaSec = timelineDrag.mode === 'move'
+        ? Math.max(-earliestGroupStart, requestedDeltaSec)
         : rawDeltaSec;
 
       const updateMovedGroup = <T extends { id: string; startSec: number }>(list: T[]): T[] =>

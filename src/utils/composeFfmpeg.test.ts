@@ -78,6 +78,7 @@ test('buildComposeArgs builds complete filter_complex combining audio, multiple 
   assert.ok(fc.includes('color=c=black:s=1280x720'));
   assert.ok(fc.includes("enable='between(t,0.000,4.000)'"));
   assert.ok(fc.includes("enable='between(t,4.000,8.000)'"));
-  assert.ok(fc.includes('amix=inputs=2:duration=first'));
+  assert.ok(fc.includes('amix=inputs=2:duration=longest'));
+  assert.ok(fc.includes('atrim=duration=8.000[outa]'));
   assert.ok(args.includes('-movflags'));
 });

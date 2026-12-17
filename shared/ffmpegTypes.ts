@@ -184,6 +184,8 @@ export interface ComposeRequestPayload {
   a1Clips: ComposeAudioClip[];
   targetFormat: string;
   resolution: ComposeResolution;
+  canvasWidth?: number;
+  canvasHeight?: number;
   crf: number;
   preset: EncodingSpeedPreset;
 }

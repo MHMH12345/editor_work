@@ -8,22 +8,23 @@ echo          FramePro Studio
 echo ========================================
 echo.
 
-if not exist "node_modules\tsx\dist\cli.mjs" (
-  echo Required development tools are missing.
-  echo Installing project dependencies...
-  call npm ci
+rem Verify the Windows command shim used by npm scripts actually exists.
+if not exist "node_modules\.bin\tsx.cmd" (
+  echo The tsx command is missing. Restoring project dependencies...
+  call npm install --include=dev
   if errorlevel 1 (
     echo.
-    echo Dependency installation failed. Check your internet connection and npm output.
+    echo Dependency installation failed. Please send the complete npm error.
     pause
     exit /b 1
   )
 )
 
-if not exist "node_modules\tsx\dist\cli.mjs" (
+if not exist "node_modules\.bin\tsx.cmd" (
   echo.
-  echo tsx is still missing after installation.
-  echo Please send the npm installation error shown above.
+  echo tsx.cmd is still missing.
+  echo Check whether npm installed development dependencies.
+  echo Run: npm config get omit
   pause
   exit /b 1
 )

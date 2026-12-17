@@ -1116,8 +1116,16 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       return;
     }
 
+    const additiveSelection = event.ctrlKey || event.metaKey || event.shiftKey;
+    if (additiveSelection && selectedIds.includes(id)) {
+      setSelectedIds((current) => current.filter((itemId) => itemId !== id));
+      setSelected((current) => current?.id === id ? null : current);
+      setTimelineDrag(null);
+      return;
+    }
+
     setSelected({ track, id });
-    const groupIds = updateDragSelection(id, event.ctrlKey || event.metaKey || event.shiftKey);
+    const groupIds = updateDragSelection(id, additiveSelection);
     setTimelineDrag({
       track,
       id,

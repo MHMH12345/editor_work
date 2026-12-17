@@ -29,6 +29,19 @@ if not exist "node_modules\.bin\tsx.cmd" (
   exit /b 1
 )
 
+if exist "scripts\github-sync.mjs" (
+  where git >nul 2>nul
+  if not errorlevel 1 (
+    echo Starting GitHub live sync...
+    start "FramePro GitHub Sync" /min cmd /c "node scripts\github-sync.mjs"
+  ) else (
+    echo Git is not installed. GitHub live sync is disabled.
+  )
+) else (
+  echo GitHub sync script is missing. Live sync is disabled.
+)
+
+echo.
 echo Starting FramePro Studio...
 echo Keep this window open while using the app.
 echo.

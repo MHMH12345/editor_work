@@ -245,7 +245,7 @@ export const QualityConverterPanel: React.FC<QualityConverterPanelProps> = ({
                   ))}
                 </optgroup>
                 <optgroup label="صيغ الصوت (بدون فقدان ومضغوطة)">
-                  {POPULAR_FORMATS.filter((f) => f.category === 'audio').map((f) => (
+                  {POPULAR_FORMATS.filter((f) => f.category === 'audio' && media.hasAudio).map((f) => (
                     <option key={f.id} value={f.id}>
                       {f.label}
                     </option>

@@ -745,10 +745,12 @@ async function getSystemFonts(): Promise<SystemFontInfo[]> {
 }
 
 function removePartialOutput(filePath: string): void {
-  try {
-    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
-  } catch (err) {
-    console.error('Could not remove incomplete output:', filePath, (err as Error).message);
+  for (const target of [filePath, `${filePath}.complete.json`, `${filePath}.complete.json.tmp`]) {
+    try {
+      if (fs.existsSync(target)) fs.unlinkSync(target);
+    } catch (err) {
+      console.error('Could not remove incomplete output:', target, (err as Error).message);
+    }
   }
 }
 
@@ -771,11 +773,27 @@ async function finalizeOutputJob(
       return;
     }
 
+    // Persist an atomic completion marker only after FFprobe validates the
+    // finished output. It distinguishes completed renders from files left by
+    // a power loss or a terminated FFmpeg process.
+    const completedAt = new Date().toISOString();
+    const markerPath = `${outputPath}.complete.json`;
+    const markerTempPath = `${markerPath}.tmp`;
+    fs.writeFileSync(markerTempPath, JSON.stringify({
+      version: 1,
+      jobId,
+      outputFilename,
+      sizeBytes: outStat.size,
+      durationSec: outItem.durationSec,
+      completedAt,
+    }), 'utf8');
+    fs.renameSync(markerTempPath, markerPath);
+
     // Publish the media item before reporting completion. The client refreshes
     // its library as soon as it sees a completed job.
     mediaStore.set(outMediaId, { item: outItem, filePath: outputPath });
     job.outputSizeBytes = outStat.size;
-    job.completedAt = new Date().toISOString();
+    job.completedAt = completedAt;
     job.progress = 100;
     job.status = 'completed';
   } catch (err) {
@@ -813,7 +831,9 @@ async function restoreUploadedMedia() {
   // does not appear to lose rendered files after a server restart.
   const outputFiles = fs.readdirSync(OUTPUTS_DIR).filter((name) => {
     const filePath = path.join(OUTPUTS_DIR, name);
-    return fs.statSync(filePath).isFile() && !name.endsWith('.tmp');
+    return fs.statSync(filePath).isFile()
+      && !name.endsWith('.tmp')
+      && !name.endsWith('.complete.json');
   });
   for (const filename of outputFiles) {
     const filePath = path.join(OUTPUTS_DIR, filename);
@@ -821,6 +841,19 @@ async function restoreUploadedMedia() {
     const jobId = baseName.match(/([a-f0-9]{8})$/i)?.[1];
     const id = jobId ? 'out-' + jobId : 'out-' + baseName;
     try {
+      const stat = fs.statSync(filePath);
+      const markerPath = `${filePath}.complete.json`;
+      if (fs.existsSync(markerPath)) {
+        const marker = JSON.parse(fs.readFileSync(markerPath, 'utf8')) as {
+          version?: number;
+          outputFilename?: string;
+          sizeBytes?: number;
+        };
+        if (marker.version !== 1 || marker.outputFilename !== filename || marker.sizeBytes !== stat.size) {
+          throw new Error('بيانات اكتمال التصدير لا تطابق الملف الموجود.');
+        }
+      }
+
       const item = await probeMedia(filePath, id, filename, false);
       mediaStore.set(id, { item, filePath });
     } catch (err) {
@@ -906,6 +939,8 @@ async function startServer() {
 
       if (!entry.item.isSample) {
         await fs.promises.rm(entry.filePath, { force: true });
+        await fs.promises.rm(`${entry.filePath}.complete.json`, { force: true });
+        await fs.promises.rm(`${entry.filePath}.complete.json.tmp`, { force: true });
         await fs.promises.rm(path.join(UPLOADS_DIR, `${entry.item.id}.json`), { force: true });
       }
 

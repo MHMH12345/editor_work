@@ -99,7 +99,7 @@ async function renderTextClipToPngDataUrl(
 
   ctx.clearRect(0, 0, canvasW, canvasH);
   const scaleRatio = canvasW / 1280;
-  const scaledFontSize = Math.max(14, Math.round(clip.fontSize * scaleRatio));
+  const scaledFontSize = Math.max(1, Math.round(clip.fontSize * scaleRatio));
   const weight = clip.bold ? '700' : '500';
   const fontFamilyQuoted = clip.fontFamily.includes(' ') ? `"${clip.fontFamily}"` : clip.fontFamily;
   ctx.font = `${weight} ${scaledFontSize}px ${fontFamilyQuoted}, "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif`;
@@ -287,15 +287,16 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
 
 
   useEffect(() => {
+    // A drag is one user action, not hundreds of pointer-move undo steps.
+    if (timelineDrag || stageDrag) return;
     captureSnapshot({ v1Clips, v2Overlays, textClips, a1Clips, selected });
-  }, [v1Clips, v2Overlays, textClips, a1Clips, selected, captureSnapshot]);
+  }, [v1Clips, v2Overlays, textClips, a1Clips, selected, captureSnapshot, timelineDrag, stageDrag]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       const typing = !!target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
       if (typing) return;
-      if ((event.key === 'Delete' || event.key === 'Backspace') && selectedIds.length) { event.preventDefault(); deleteSelectedClips(); return; }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a' && target?.closest('[data-timeline-area="true"]')) {
         event.preventDefault();
         setSelectedIds([...v1Clips, ...v2Overlays, ...textClips, ...a1Clips].map((clip) => clip.id)); return;
@@ -366,12 +367,12 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   // Remove persisted timeline clips whose source media was deleted from the project.
   // This prevents hidden audio players from repeatedly requesting deleted media IDs.
   useEffect(() => {
-    if (mediaList.length === 0) return;
+    if (!mediaLoaded) return;
     const validIds = new Set(mediaList.map((item) => item.id));
     setV1Clips((prev) => prev.filter((clip) => validIds.has(clip.mediaId)));
     setV2Overlays((prev) => prev.filter((clip) => validIds.has(clip.mediaId)));
     setA1Clips((prev) => prev.filter((clip) => validIds.has(clip.mediaId)));
-  }, [mediaList]);
+  }, [mediaList, mediaLoaded]);
 
   const totalDurationSec = useMemo(
     () =>
@@ -413,11 +414,11 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
 
   // Active clips at current playhead
   const activeV1 = useMemo(() => {
-    return (
-      v1Clips.find(
-        (c) => playheadSec >= c.startSec && playheadSec <= c.startSec + c.durationSec
-      ) || null
-    );
+    // Keep preview stacking consistent with the export compositor.
+    const active = v1Clips
+      .filter((c) => playheadSec >= c.startSec && playheadSec < c.startSec + c.durationSec)
+      .sort((a, b) => a.startSec - b.startSec);
+    return active[active.length - 1] || null;
   }, [v1Clips, playheadSec]);
 
   const activeV1Media = activeV1 ? mediaById.get(activeV1.mediaId) || null : null;
@@ -592,9 +593,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       // repeatedly added the full distance from pointer-down to already-updated
       // clip positions, causing accelerating / runaway movement.
       const rawDeltaSec = (e.clientX - timelineDrag.startClientX) / pxPerSec;
-      const deltaSec = timelineDrag.mode === 'move'
-        ? (snapEnabled ? Math.round(rawDeltaSec / snapInterval) * snapInterval : rawDeltaSec)
-        : rawDeltaSec;
+      const deltaSec = rawDeltaSec;
 
       const updateBounds = <T extends { id: string; startSec: number; durationSec: number }>(
         list: T[]
@@ -604,7 +603,10 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
           if (timelineDrag.mode === 'move') {
             return {
               ...c,
-              startSec: Math.max(0, Number((c.startSec + deltaSec).toFixed(3))),
+              startSec: Math.max(
+                0,
+                Number((snapEnabled ? snapTime(c.startSec + deltaSec) : c.startSec + deltaSec).toFixed(3))
+              ),
             };
           }
           return {
@@ -652,9 +654,13 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
         splitSelectedAtPlayhead();
         return;
       }
-      if ((event.key === 'Delete' || event.key === 'Backspace') && selected) {
+      if (event.key === 'Delete' || event.key === 'Backspace') {
         event.preventDefault();
-        deleteSelectedClip();
+        if (selectedIds.length && (!selected || selectedIds.includes(selected.id))) {
+          deleteSelectedClips();
+        } else {
+          deleteSelectedClip();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
@@ -884,7 +890,10 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       const next = splitList(textClips);
       if (next) { setTextClips(next); didSplit = true; }
     }
-    if (didSplit) setSelected(null);
+    if (didSplit) {
+      setSelected(null);
+      setSelectedIds([]);
+    }
   };
 
   const deleteSelectedClips = () => {
@@ -904,6 +913,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     if (selected.track === 'v2') setV2Overlays((p) => p.filter((c) => c.id !== selected.id));
     if (selected.track === 't1') setTextClips((p) => p.filter((c) => c.id !== selected.id));
     if (selected.track === 'a1') setA1Clips((p) => p.filter((c) => c.id !== selected.id));
+    setSelectedIds((prev) => prev.filter((id) => id !== selected.id));
     setSelected(null);
   };
 
@@ -1199,6 +1209,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                     onPointerDown={(e) => {
                       e.stopPropagation();
                       setSelected({ track: 'v2', id: ov.id });
+                      setSelectedIds((prev) => (e.ctrlKey || e.metaKey || e.shiftKey)
+                        ? (prev.includes(ov.id) ? prev.filter((itemId) => itemId !== ov.id) : [...prev, ov.id])
+                        : [ov.id]);
                       setStageDrag({
                         track: 'v2',
                         id: ov.id,
@@ -2138,6 +2151,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         setSelected({ track: 't1', id: txt.id });
+                        setSelectedIds((prev) => (e.ctrlKey || e.metaKey || e.shiftKey)
+                          ? (prev.includes(txt.id) ? prev.filter((itemId) => itemId !== txt.id) : [...prev, txt.id])
+                          : [txt.id]);
                         setTimelineDrag({
                           track: 't1',
                           id: txt.id,
@@ -2192,6 +2208,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         setSelected({ track: 'v2', id: ov.id });
+                        setSelectedIds((prev) => (e.ctrlKey || e.metaKey || e.shiftKey)
+                          ? (prev.includes(ov.id) ? prev.filter((itemId) => itemId !== ov.id) : [...prev, ov.id])
+                          : [ov.id]);
                         setTimelineDrag({
                           track: 'v2',
                           id: ov.id,

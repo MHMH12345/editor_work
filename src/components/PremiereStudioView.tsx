@@ -1326,7 +1326,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                 if (!media) return null;
                 const elapsed = Math.max(0, playheadSec - ov.startSec);
                 const { dxPx, dyPx } = computePreviewMotionOffset(ov.motion, elapsed, ov.durationSec);
-                const isSel = selected?.track === 'v2' && selected.id === ov.id;
+                const isSel = selectedIds.includes(ov.id) || (selected?.track === 'v2' && selected.id === ov.id);
                 return (
                   <div
                     key={ov.id}
@@ -1368,7 +1368,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
 
               {/* Layer T1: Movable Windows-Font Text Overlays */}
               {activeTexts.map((txt) => {
-                const isSel = selected?.track === 't1' && selected.id === txt.id;
+                const isSel = selectedIds.includes(txt.id) || (selected?.track === 't1' && selected.id === txt.id);
                 const stageW = stageRef.current?.clientWidth || 640;
                 const previewScale = stageW / 1280;
                 return (
@@ -2360,6 +2360,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                         onPointerDown={(e) => {
                           e.stopPropagation();
                           setSelected({ track: 't1', id: txt.id });
+                          setSelectedIds([txt.id]);
                           setTimelineDrag({
                             track: 't1',
                             id: txt.id,
@@ -2412,6 +2413,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                         onPointerDown={(e) => {
                           e.stopPropagation();
                           setSelected({ track: 'v2', id: ov.id });
+                          setSelectedIds([ov.id]);
                           setTimelineDrag({
                             track: 'v2',
                             id: ov.id,
@@ -2432,7 +2434,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               <div style={{ height: `${trackHeight + 4}px` }} className="relative border-b border-[#1A212E]">
                 {v1Clips.map((clip) => {
                   const media = mediaById.get(clip.mediaId);
-                  const isSel = selected?.track === 'v1' && selected.id === clip.id;
+                  const isSel = selectedIds.includes(clip.id) || (selected?.track === 'v1' && selected.id === clip.id);
                   return (
                     <div
                       key={clip.id}
@@ -2468,6 +2470,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                         onPointerDown={(e) => {
                           e.stopPropagation();
                           setSelected({ track: 'v1', id: clip.id });
+                          setSelectedIds([clip.id]);
                           setTimelineDrag({
                             track: 'v1',
                             id: clip.id,
@@ -2488,7 +2491,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               <div style={{ height: `${trackHeight}px` }} className="relative">
                 {a1Clips.map((aud) => {
                   const media = mediaById.get(aud.mediaId);
-                  const isSel = selected?.track === 'a1' && selected.id === aud.id;
+                  const isSel = selectedIds.includes(aud.id) || (selected?.track === 'a1' && selected.id === aud.id);
                   return (
                     <div
                       key={aud.id}
@@ -2524,6 +2527,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                         onPointerDown={(e) => {
                           e.stopPropagation();
                           setSelected({ track: 'a1', id: aud.id });
+                          setSelectedIds([aud.id]);
                           setTimelineDrag({
                             track: 'a1',
                             id: aud.id,

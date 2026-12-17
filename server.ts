@@ -1268,6 +1268,8 @@ async function startServer() {
         pngPath,
         startSec: txt.startSec,
         durationSec: txt.durationSec,
+        fadeInSec: txt.fadeInSec ?? 0,
+        fadeOutSec: txt.fadeOutSec ?? 0,
       });
     }
 

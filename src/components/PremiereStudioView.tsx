@@ -63,6 +63,7 @@ type DragTimelineTarget = {
   origStartSec: number;
   origDurationSec: number;
   origLane?: number;
+  groupIds?: string[];
 };
 
 function computePreviewMotionOffset(
@@ -594,11 +595,11 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
         list: T[]
       ): T[] =>
         list.map((c) => {
-          if (c.id !== timelineDrag.id) return c;
+          if (c.id !== timelineDrag.id && !(timelineDrag.groupIds || []).includes(c.id)) return c;
           if (timelineDrag.mode === 'move') {
             return {
               ...c,
-              startSec: Math.max(0, Number((timelineDrag.origStartSec + deltaSec).toFixed(2))),
+              startSec: Math.max(0, Number((c.startSec + deltaSec).toFixed(2))),
             };
           }
           return {
@@ -2116,6 +2117,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                           startClientX: e.clientX,
                           origStartSec: txt.startSec,
                           origDurationSec: txt.durationSec,
+                          groupIds: selectedIds.includes(txt.id) ? selectedIds : [txt.id],
                         });
                       }}
                       style={{
@@ -2170,6 +2172,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                           startClientX: e.clientX,
                           origStartSec: ov.startSec,
                           origDurationSec: ov.durationSec,
+                          groupIds: selectedIds.includes(ov.id) ? selectedIds : [ov.id],
                         });
                       }}
                       style={{
@@ -2224,6 +2227,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                           startClientX: e.clientX,
                           origStartSec: clip.startSec,
                           origDurationSec: clip.durationSec,
+                          groupIds: selectedIds.includes(clip.id) ? selectedIds : [clip.id],
                         });
                       }}
                       style={{
@@ -2278,6 +2282,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                           startClientX: e.clientX,
                           origStartSec: aud.startSec,
                           origDurationSec: aud.durationSec,
+                          groupIds: selectedIds.includes(aud.id) ? selectedIds : [aud.id],
                         });
                       }}
                       style={{

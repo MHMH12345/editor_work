@@ -491,14 +491,34 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       if (timelineDrag.track === 'a1') setA1Clips(updateBounds);
     };
 
-    const onUp = () => setTimelineDrag(null);
+    const onUp = (e: PointerEvent) => {
+      if (timelineDrag.mode === 'playhead') {
+        const moved = Math.abs(e.clientX - timelineDrag.startClientX) >= 4;
+        if (!moved) {
+          // A click toggles playback. Starting seeks to the clicked time;
+          // pausing keeps the exact playhead position reached during playback.
+          if (isPlaying) {
+            setIsPlaying(false);
+          } else {
+            const wrap = timelineScrollRef.current;
+            if (wrap) {
+              const rect = wrap.getBoundingClientRect();
+              const x = e.clientX - rect.left + wrap.scrollLeft;
+              setPlayheadSec(Math.max(0, Math.min(totalDurationSec, Number((x / pxPerSec).toFixed(3)))));
+            }
+            setIsPlaying(true);
+          }
+        }
+      }
+      setTimelineDrag(null);
+    };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     return () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
     };
-  }, [timelineDrag, pxPerSec, totalDurationSec]);
+  }, [timelineDrag, pxPerSec, totalDurationSec, isPlaying]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1735,11 +1755,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                 onPointerDown={(e) => {
                   const wrap = timelineScrollRef.current;
                   if (!wrap) return;
-                  const rect = wrap.getBoundingClientRect();
-                  const x = e.clientX - rect.left + wrap.scrollLeft;
-                  setPlayheadSec(Math.max(0, Math.min(totalDurationSec, Number((x / pxPerSec).toFixed(3)))));
-                  // Clicking or dragging the ruler seeks and starts full timeline playback.
-                  setIsPlaying(true);
+                  // Defer click behavior until pointer-up so dragging only scrubs.
                   setTimelineDrag({
                     track: 'v1',
                     id: 'playhead',

@@ -38,6 +38,8 @@ export const TimelineTrimmer: React.FC<TimelineTrimmerProps> = ({
   const [zoom, setZoom] = useState<number>(1);
   const [startInput, setStartInput] = useState(formatTimecode(trim.startSec));
   const [endInput, setEndInput] = useState(formatTimecode(trim.endSec));
+  const trimRef = useRef(trim);
+  trimRef.current = trim;
 
   // Debounced timestamps for exact In/Out frame thumbnails so dragging remains silky smooth
   const [debouncedStartSec, setDebouncedStartSec] = useState(trim.startSec);
@@ -148,15 +150,20 @@ export const TimelineTrimmer: React.FC<TimelineTrimmerProps> = ({
 
     const handlePointerMove = (e: PointerEvent) => {
       const t = clientXToTime(e.clientX);
+      const currentTrim = trimRef.current;
       if (dragTarget === 'playhead') {
         onSeek(t);
       } else if (dragTarget === 'start') {
-        const clamped = clampTrimRange(t, trim.endSec, duration, 0.05);
-        onChangeTrim({ ...trim, enabled: true, startSec: clamped.startSec, endSec: clamped.endSec });
+        const clamped = clampTrimRange(t, currentTrim.endSec, duration, 0.05);
+        const nextTrim = { ...currentTrim, enabled: true, startSec: clamped.startSec, endSec: clamped.endSec };
+        trimRef.current = nextTrim;
+        onChangeTrim(nextTrim);
         onSeek(clamped.startSec);
       } else if (dragTarget === 'end') {
-        const clamped = clampTrimRange(trim.startSec, t, duration, 0.05);
-        onChangeTrim({ ...trim, enabled: true, startSec: clamped.startSec, endSec: clamped.endSec });
+        const clamped = clampTrimRange(currentTrim.startSec, t, duration, 0.05);
+        const nextTrim = { ...currentTrim, enabled: true, startSec: clamped.startSec, endSec: clamped.endSec };
+        trimRef.current = nextTrim;
+        onChangeTrim(nextTrim);
         onSeek(clamped.endSec);
       }
     };
@@ -165,11 +172,13 @@ export const TimelineTrimmer: React.FC<TimelineTrimmerProps> = ({
 
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
     return () => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
     };
-  }, [dragTarget, duration, trim, onChangeTrim, onSeek, clientXToTime]);
+  }, [dragTarget, duration, onChangeTrim, onSeek, clientXToTime]);
 
   if (!media) {
     return null;

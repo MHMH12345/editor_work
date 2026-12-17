@@ -125,6 +125,7 @@ export interface CapabilitiesResponse {
 }
 
 export type OverlayMotion = 'static' | 'slide_lr' | 'slide_rl' | 'float' | 'bounce';
+export type ComposeResolution = '1080p' | '720p' | 'vertical_1080' | 'square_1080' | '2160p';
 
 export interface ComposeVisualClip {
   id: string;
@@ -144,6 +145,9 @@ export interface ComposeOverlayClip {
   yPct: number;
   wPct: number;
   motion: OverlayMotion;
+  opacity?: number;
+  rotationDeg?: number;
+  playbackRate?: number;
 }
 
 export interface ComposeTextClip {
@@ -177,7 +181,7 @@ export interface ComposeRequestPayload {
   textClips: ComposeTextClip[];
   a1Clips: ComposeAudioClip[];
   targetFormat: string;
-  resolution: '1080p' | '720p' | 'vertical_1080';
+  resolution: ComposeResolution;
   crf: number;
   preset: EncodingSpeedPreset;
 }

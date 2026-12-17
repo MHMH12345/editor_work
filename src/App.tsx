@@ -51,6 +51,7 @@ const DEFAULT_QUALITY: QualityConfig = {
 export default function App() {
   const [activeTab, setActiveTab] = useState<StudioTab>(() => readAppState('activeTab', 'studio' as StudioTab));
   const [mediaList, setMediaList] = useState<MediaItem[]>([]);
+  const [mediaListLoaded, setMediaListLoaded] = useState(false);
   const [selectedMediaId, setSelectedMediaId] = useState<string | null>(null);
   const [filmstripFrames, setFilmstripFrames] = useState<string[]>([]);
   const [jobs, setJobs] = useState<ConversionJob[]>([]);
@@ -136,6 +137,7 @@ export default function App() {
         if (!res.ok) return;
         const data = (await res.json()) as { items: MediaItem[] };
         setMediaList(data.items);
+        setMediaListLoaded(true);
 
         if (preferSelectId) {
           const found = data.items.find((i) => i.id === preferSelectId);
@@ -711,6 +713,7 @@ export default function App() {
       {activeTab === 'merge' && (
         <PremiereStudioView
           mediaList={mediaList}
+          mediaLoaded={mediaListLoaded}
           onDeleteMedia={handleDeleteMedia}
           onUploadFiles={handleUploadFiles}
           isUploading={isUploading}

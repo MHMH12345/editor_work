@@ -262,11 +262,12 @@ export default function App() {
     }
   };
 
-  const handleUploadFiles = async (files: FileList) => {
-    if (!files || files.length === 0) return;
+  const handleUploadFiles = async (files: FileList): Promise<MediaItem[]> => {
+    if (!files || files.length === 0) return [];
     setIsUploading(true);
     setUploadError(null);
     let lastUploadedId: string | undefined;
+    const uploadedItems: MediaItem[] = [];
 
     try {
       for (const file of Array.from(files)) {
@@ -281,6 +282,7 @@ export default function App() {
           setUploadError(data.error || `فشل رفع الملف ${file.name}`);
         } else {
           lastUploadedId = data.item.id;
+          uploadedItems.push(data.item);
         }
       }
       await fetchMediaList(lastUploadedId);
@@ -290,6 +292,8 @@ export default function App() {
     } finally {
       setIsUploading(false);
     }
+
+    return uploadedItems;
   };
 
   const handleSeek = useCallback((timeSec: number) => {

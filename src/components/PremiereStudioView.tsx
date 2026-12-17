@@ -35,6 +35,7 @@ import { formatTimecode } from '../utils/ffmpegCommand';
 
 interface PremiereStudioViewProps {
   mediaList: MediaItem[];
+  onDeleteMedia: (id: string) => Promise<void> | void;
   onUploadFiles: (files: FileList) => Promise<void>;
   isUploading: boolean;
   onStartComposeJob: (payload: ComposeRequestPayload) => Promise<void>;
@@ -158,6 +159,7 @@ function readSavedTimeline<T>(key: string, fallback: T): T {
 
 export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   mediaList,
+  onDeleteMedia,
   onUploadFiles,
   isUploading,
   onStartComposeJob,
@@ -854,6 +856,19 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                         </bdi>
                       </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm(`حذف "${item.originalName}" نهائيًا من المشروع؟ سيتم حذف الملف من التخزين وإزالته من عناصر التايم لاين.`)) {
+                          void onDeleteMedia(item.id);
+                        }
+                      }}
+                      title="حذف الوسيط نهائيًا من المشروع"
+                      aria-label={`حذف ${item.originalName} نهائيًا`}
+                      className="p-1.5 rounded text-slate-500 hover:text-rose-400 hover:bg-rose-950/40 transition-colors shrink-0 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
 
                   <div className="flex items-center gap-1.5">

@@ -1104,6 +1104,12 @@ async function startServer() {
 
     const child = spawn(FFMPEG_BIN, args);
     activeProcesses.set(jobId, child);
+    child.on('error', (err) => {
+      activeProcesses.delete(jobId);
+      removePartialOutput(outputPath);
+      job.status = 'failed';
+      job.errorMessage = `تعذر تشغيل FFmpeg: ${err.message}`;
+    });
 
     let stderrTail = '';
     child.stderr.on('data', (chunk: Buffer) => {
@@ -1123,6 +1129,7 @@ async function startServer() {
 
     child.on('close', (code) => {
       activeProcesses.delete(jobId);
+      if (job.status === 'failed') return;
       if (job.status === 'cancelled') {
         removePartialOutput(outputPath);
         return;
@@ -1263,6 +1270,13 @@ async function startServer() {
 
     const child = spawn(FFMPEG_BIN, args);
     activeProcesses.set(jobId, child);
+    child.on('error', (err) => {
+      activeProcesses.delete(jobId);
+      if (concatListPath && fs.existsSync(concatListPath)) fs.unlink(concatListPath, () => {});
+      removePartialOutput(outputPath);
+      job.status = 'failed';
+      job.errorMessage = `تعذر تشغيل FFmpeg: ${err.message}`;
+    });
 
     let stderrTail = '';
     child.stderr.on('data', (chunk: Buffer) => {
@@ -1285,6 +1299,7 @@ async function startServer() {
       if (concatListPath && fs.existsSync(concatListPath)) {
         fs.unlink(concatListPath, () => {});
       }
+      if (job.status === 'failed') return;
       if (job.status === 'cancelled') {
         removePartialOutput(outputPath);
         return;
@@ -1429,6 +1444,15 @@ async function startServer() {
 
     const child = spawn(FFMPEG_BIN, args);
     activeProcesses.set(jobId, child);
+    child.on('error', (err) => {
+      activeProcesses.delete(jobId);
+      for (const tempPath of tempPngPaths) {
+        if (fs.existsSync(tempPath)) fs.unlink(tempPath, () => {});
+      }
+      removePartialOutput(outputPath);
+      job.status = 'failed';
+      job.errorMessage = `تعذر تشغيل FFmpeg: ${err.message}`;
+    });
 
     let stderrTail = '';
     child.stderr.on('data', (chunk: Buffer) => {
@@ -1451,6 +1475,7 @@ async function startServer() {
       for (const p of tempPngPaths) {
         if (fs.existsSync(p)) fs.unlink(p, () => {});
       }
+      if (job.status === 'failed') return;
       if (job.status === 'cancelled') {
         removePartialOutput(outputPath);
         return;

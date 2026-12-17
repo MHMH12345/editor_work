@@ -976,9 +976,14 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             <div
               ref={stageRef}
               dir="ltr"
-              className={`relative bg-black border border-[#273145] rounded-lg overflow-hidden shadow-xl select-none fullscreen:!w-screen fullscreen:!h-screen fullscreen:!max-w-none fullscreen:!max-h-none fullscreen:!aspect-auto fullscreen:!rounded-none ${
-                'w-full h-full min-w-0 min-h-0'
-              }`}
+              style={{
+                aspectRatio: resolution === 'vertical_1080' ? '9 / 16' : resolution === 'square_1080' ? '1 / 1' : '16 / 9',
+                width: '100%',
+                height: 'auto',
+                maxWidth: '100%',
+                maxHeight: '100%',
+              }}
+              className="relative bg-black border border-[#273145] rounded-lg overflow-hidden shadow-xl select-none shrink-0 fullscreen:!w-screen fullscreen:!h-screen fullscreen:!max-w-none fullscreen:!max-h-none fullscreen:!aspect-auto fullscreen:!rounded-none"
             >
               {/* Layer V1: Video or Image */}
               {activeV1 && activeV1Media ? (

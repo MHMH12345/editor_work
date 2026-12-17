@@ -493,22 +493,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
 
     const onUp = (e: PointerEvent) => {
       if (timelineDrag.mode === 'playhead') {
-        const moved = Math.abs(e.clientX - timelineDrag.startClientX) >= 4;
-        if (!moved) {
-          // A click toggles playback. Starting seeks to the clicked time;
-          // pausing keeps the exact playhead position reached during playback.
-          if (isPlaying) {
-            setIsPlaying(false);
-          } else {
-            const wrap = timelineScrollRef.current;
-            if (wrap) {
-              const rect = wrap.getBoundingClientRect();
-              const x = e.clientX - rect.left + wrap.scrollLeft;
-              setPlayheadSec(Math.max(0, Math.min(totalDurationSec, Number((x / pxPerSec).toFixed(3)))));
-            }
-            setIsPlaying(true);
-          }
-        }
+        // Ruler clicks/drags only move the playhead; playback is controlled by Space.
       }
       setTimelineDrag(null);
     };
@@ -524,6 +509,10 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+      if (event.code === 'Space' && !event.repeat) {
+        event.preventDefault();
+        setIsPlaying((playing) => !playing);
+      }
       if (event.key.toLowerCase() === 's') {
         event.preventDefault();
         splitSelectedAtPlayhead();

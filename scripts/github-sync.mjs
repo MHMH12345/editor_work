@@ -101,14 +101,26 @@ function applyChange(status, relativePath, base, head) {
 }
 
 function syncOnce() {
-  const base = git(['rev-parse', `refs/remotes/origin/${BRANCH}']).trim();
-  git(['fetch', '--quiet', 'origin', BRANCH]);
+  let base = '';
+  try {
+    base = git(['rev-parse', `refs/remotes/origin/${BRANCH}`]).trim();
+  } catch {}
+
+  git(['fetch', 'origin', BRANCH]);
   const head = git(['rev-parse', `refs/remotes/origin/${BRANCH}`]).trim();
 
-  if (base === head) return;
+  if (!base) {
+    log(`تم إعداد نقطة البداية عند ${head.slice(0, 7)}. ستُطبّق التحديثات الجديدة تلقائيًا.`);
+    return;
+  }
+
+  if (base === head) {
+    log('لا توجد تحديثات جديدة.');
+    return;
+  }
 
   const raw = git(['diff', '--name-status', '-z', '--no-renames', base, head]);
-  const fields = raw.split('\0').filter(Boolean);
+  const fields = raw.split('\\0').filter(Boolean);
   for (let i = 0; i < fields.length;) {
     const status = fields[i++];
     const relativePath = fields[i++];

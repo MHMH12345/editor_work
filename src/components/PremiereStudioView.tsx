@@ -552,7 +552,12 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
         const clip: ComposeOverlayClip = {
           id: uid,
           mediaId: item.id,
-          startSec: Number(playheadSec.toFixed(2)),
+          startSec: Number(
+            Math.max(
+              playheadSec,
+              v2Overlays.reduce((lastEnd, overlay) => Math.max(lastEnd, overlay.startSec + overlay.durationSec), 0)
+            ).toFixed(2)
+          ),
           durationSec: Math.max(1, item.durationSec || 4),
           xPct: 50,
           yPct: 50,
@@ -580,7 +585,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       setV1Clips((prev) => [...prev, clip]);
       setSelected({ track: 'v1', id: uid });
     },
-    [a1Clips, v1Clips, playheadSec]
+    [a1Clips, v1Clips, v2Overlays, playheadSec]
   );
 
   // Files dropped from the desktop are uploaded first, then placed as soon as

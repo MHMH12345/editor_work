@@ -29,7 +29,7 @@ function git(args, options = {}) {
 }
 
 function log(message) {
-  const line = `[${new Date().toLocaleString('en-GB')}] [GitHub Sync] ${message}`;
+  const line = `[${new Date().toLocaleString('en-GB')}] [✓ GitHub Sync] ${message}`;
   console.log(line);
   try { appendFileSync(path.join(ROOT, '.github-sync.log'), `${line}\r\n`, 'utf8'); } catch {}
 }
@@ -64,7 +64,7 @@ function isTracked(relativePath) {
 
 function applyChange(status, relativePath, base, head) {
   if (!safePath(relativePath)) {
-    log(`تخطي مسار محمي: ${relativePath}`);
+    log(`SKIPPED protected path: ${relativePath}`);
     return;
   }
 
@@ -74,30 +74,30 @@ function applyChange(status, relativePath, base, head) {
 
   if (status === 'A') {
     if (present) {
-      log(`تعارض (الملف موجود محليًا)، لم يتم استبداله: ${relativePath}`);
+      log(`CONFLICT: local file already exists; preserved: ${relativePath}`);
       return;
     }
     const content = git(['show', `${head}:${relativePath}`], { encoding: null });
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, content);
-    log(`تمت إضافة: ${relativePath}`);
+    log(`ADDED: ${relativePath}`);
     return;
   }
 
   if (!tracked || !present || !isCleanAtBase(relativePath, base)) {
-    log(`تعارض محلي، تم الحفاظ على ملفك: ${relativePath}`);
+    log(`CONFLICT: local changes preserved: ${relativePath}`);
     return;
   }
 
   if (status === 'D') {
     unlinkSync(target);
-    log(`تم حذف: ${relativePath}`);
+    log(`DELETED: ${relativePath}`);
     return;
   }
 
   const content = git(['show', `${head}:${relativePath}`], { encoding: null });
   writeFileSync(target, content);
-  log(`تم تحديث: ${relativePath}`);
+  log(`UPDATED: ${relativePath}`);
 }
 
 function syncOnce() {
@@ -110,12 +110,12 @@ function syncOnce() {
   const head = git(['rev-parse', `refs/remotes/origin/${BRANCH}`]).trim();
 
   if (!base) {
-    log(`تم إعداد نقطة البداية عند ${head.slice(0, 7)}. ستُطبّق التحديثات الجديدة تلقائيًا.`);
+    log(`BASELINE set to ${head.slice(0, 7)}; new updates will sync automatically.`);
     return;
   }
 
   if (base === head) {
-    log('لا توجد تحديثات جديدة.');
+    log('UP TO DATE: No new updates.');
     return;
   }
 
@@ -126,18 +126,18 @@ function syncOnce() {
     const relativePath = fields[i++];
     if (relativePath) applyChange(status[0], relativePath, base, head);
   }
-  log(`اكتمل فحص التحديثات — ${base.slice(0, 7)} → ${head.slice(0, 7)}`);
+  log(`SYNC CHECK COMPLETE: ${base.slice(0, 7)} → ${head.slice(0, 7)}`);
 }
 
 try {
   const root = git(['rev-parse', '--show-toplevel']).trim();
-  if (path.resolve(root) !== ROOT) throw new Error('المجلد الحالي ليس جذر مستودع Git.');
+  if (path.resolve(root) !== ROOT) throw new Error('Current folder is not the Git repository root.');
   git(['remote', 'get-url', 'origin']);
-  log(`المراقبة تعمل على origin/${BRANCH} كل ${INTERVAL_MS / 1000} ثوانٍ.`);
-  log(`ملف سجل التشغيل: ${path.join(ROOT, '.github-sync.log')}`);
+  log(`MONITORING origin/${BRANCH} every ${INTERVAL_MS / 1000} seconds.`);
+  log(`LOG FILE: ${path.join(ROOT, '.github-sync.log')}`);
 } catch (error) {
-  log(`تعذر البدء: ${error.message}`);
-  log('تأكد أن Git مثبت وأن هذا المجلد نسخة مستنسخة من المستودع وبها remote باسم origin.');
+  log(`STARTUP ERROR: ${error.message}`);
+  log('Make sure Git is installed and this folder is a Git clone with an origin remote.');
   process.exit(1);
 }
 
@@ -145,7 +145,7 @@ function tick() {
   try {
     syncOnce();
   } catch (error) {
-    log(`تعذر جلب التحديثات: ${error.message}`);
+    log(`SYNC ERROR: ${error.message}`);
   }
 }
 

@@ -696,7 +696,29 @@ async function getSystemFonts(): Promise<SystemFontInfo[]> {
   return cachedFonts;
 }
 
+async function restoreUploadedMedia() {
+  const files = fs.readdirSync(UPLOADS_DIR).filter((name) => !name.endsWith('.json'));
+  for (const filename of files) {
+    const filePath = path.join(UPLOADS_DIR, filename);
+    if (!fs.statSync(filePath).isFile()) continue;
+    const id = path.basename(filename, path.extname(filename));
+    const metadataPath = path.join(UPLOADS_DIR, `${id}.json`);
+    let originalName = filename;
+    try {
+      if (fs.existsSync(metadataPath)) {
+        const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8')) as { originalName?: string };
+        if (metadata.originalName) originalName = metadata.originalName;
+      }
+      const item = await probeMedia(filePath, id, originalName, false);
+      mediaStore.set(id, { item, filePath });
+    } catch (err) {
+      console.error(`Could not restore uploaded media "${filename}":`, (err as Error).message);
+    }
+  }
+}
+
 async function startServer() {
+  await restoreUploadedMedia();
   await ensureSampleMedia();
   getCapabilities().catch((err) => console.error('Capabilities warm error:', err));
   getSystemFonts().catch((err) => console.error('Fonts warm error:', err));
@@ -748,6 +770,7 @@ async function startServer() {
 
     try {
       const item = await probeMedia(req.file.path, id, originalName, false);
+      fs.writeFileSync(path.join(UPLOADS_DIR, `${id}.json`), JSON.stringify({ originalName }), 'utf8');
       mediaStore.set(id, { item, filePath: req.file.path });
       res.status(201).json({ item });
     } catch (err) {
@@ -767,6 +790,7 @@ async function startServer() {
     mediaStore.delete(req.params.id);
     if (!entry.item.isSample && fs.existsSync(entry.filePath)) {
       fs.unlink(entry.filePath, () => {});
+      fs.unlink(path.join(UPLOADS_DIR, `${entry.item.id}.json`), () => {});
     }
     res.json({ ok: true });
   });

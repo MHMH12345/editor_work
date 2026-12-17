@@ -719,7 +719,6 @@ async function restoreUploadedMedia() {
 
 async function startServer() {
   await restoreUploadedMedia();
-  await ensureSampleMedia();
   getCapabilities().catch((err) => console.error('Capabilities warm error:', err));
   getSystemFonts().catch((err) => console.error('Fonts warm error:', err));
 

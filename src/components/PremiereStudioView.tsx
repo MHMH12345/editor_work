@@ -607,22 +607,26 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
-      if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
-      if (event.code === 'Space' && !event.repeat) {
+      const typing = !!target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+      if (typing || event.repeat) return;
+      if (event.code === 'Space') {
         event.preventDefault();
         setIsPlaying((playing) => !playing);
+        return;
       }
-      if (event.key.toLowerCase() === 's') {
+      if (event.code === 'KeyS' && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault();
+        event.stopPropagation();
         splitSelectedAtPlayhead();
+        return;
       }
       if ((event.key === 'Delete' || event.key === 'Backspace') && selected) {
         event.preventDefault();
         deleteSelectedClip();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   });
 
   // Add helpers

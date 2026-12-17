@@ -295,7 +295,7 @@ export function buildComposeArgs(params: {
   }
 
   filterParts.push(
-    `${audioInputLabels.join('')}amix=inputs=${audioInputLabels.length}:duration=first:dropout_transition=0:normalize=0[outa]`
+    `${audioInputLabels.join('')}amix=inputs=${audioInputLabels.length}:duration=longest:dropout_transition=0:normalize=0,atrim=duration=${totalDurationSec.toFixed(3)}[outa]`
   );
   filterParts.push(`[${currentVideoLabel}]format=yuv420p[outv]`);
 

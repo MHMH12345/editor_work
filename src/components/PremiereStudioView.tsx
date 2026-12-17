@@ -68,6 +68,14 @@ type DragTimelineTarget = {
   accumulatedDeltaSec?: number;
 };
 
+type TimelineMarquee = {
+  startX: number;
+  startY: number;
+  currentX: number;
+  currentY: number;
+  additive: boolean;
+};
+
 function computePreviewMotionOffset(
   motion: OverlayMotion,
   elapsed: number,
@@ -285,6 +293,8 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
 
   const [stageDrag, setStageDrag] = useState<DragStageTarget | null>(null);
   const [timelineDrag, setTimelineDrag] = useState<DragTimelineTarget | null>(null);
+  const [marquee, setMarquee] = useState<TimelineMarquee | null>(null);
+  const marqueeRef = useRef<TimelineMarquee | null>(null);
   const [isTimelineFileOver, setIsTimelineFileOver] = useState(false);
   const [pendingDroppedFiles, setPendingDroppedFiles] = useState<string[]>([]);
 
@@ -531,6 +541,74 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       }
     };
   }, [a1Clips, playheadSec, isPlaying]);
+
+  // Drag a rectangle on empty timeline space to select clips across all tracks.
+  useEffect(() => {
+    if (!marquee) return;
+
+    const onMove = (event: PointerEvent) => {
+      const current = marqueeRef.current;
+      if (!current) return;
+      const next = { ...current, currentX: event.clientX, currentY: event.clientY };
+      marqueeRef.current = next;
+      setMarquee(next);
+    };
+
+    const onUp = () => {
+      const current = marqueeRef.current;
+      const area = timelineScrollRef.current?.querySelector<HTMLElement>('[data-timeline-area="true"]');
+      if (!current || !area) {
+        marqueeRef.current = null;
+        setMarquee(null);
+        return;
+      }
+
+      const selectionRect = {
+        left: Math.min(current.startX, current.currentX),
+        right: Math.max(current.startX, current.currentX),
+        top: Math.min(current.startY, current.currentY),
+        bottom: Math.max(current.startY, current.currentY),
+      };
+      const hits = Array.from(area.querySelectorAll<HTMLElement>('[data-timeline-clip="true"]'))
+        .filter((element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.right >= selectionRect.left && rect.left <= selectionRect.right
+            && rect.bottom >= selectionRect.top && rect.top <= selectionRect.bottom;
+        });
+
+      const hitIds = hits.map((element) => element.dataset.clipId).filter((id): id is string => Boolean(id));
+      const nextIds = current.additive
+        ? Array.from(new Set([...selectedIds, ...hitIds]))
+        : hitIds;
+      setSelectedIds(nextIds);
+
+      const lastHit = hits[hits.length - 1];
+      const track = lastHit?.dataset.clipTrack as 'v1' | 'v2' | 't1' | 'a1' | undefined;
+      const id = lastHit?.dataset.clipId;
+      if (lastHit && id && track) {
+        setSelected({ track, id });
+      } else if (!current.additive) {
+        setSelected(null);
+      }
+
+      marqueeRef.current = null;
+      setMarquee(null);
+    };
+
+    const onCancel = () => {
+      marqueeRef.current = null;
+      setMarquee(null);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp, { once: true });
+    window.addEventListener('pointercancel', onCancel, { once: true });
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+    };
+  }, [Boolean(marquee), selectedIds]);
 
   // Ctrl+wheel zoom and Shift+wheel horizontal scrolling are handled once on the timeline element.
 
@@ -2174,10 +2252,48 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               </div>
             )}
             <div style={{ width: `${trackWidthPx}px`, minWidth: `${trackWidthPx}px` }}>
-              <div data-timeline-area="true" style={{ width: `${trackWidthPx}px` }} className="relative">
+              <div
+                data-timeline-area="true"
+                style={{ width: `${trackWidthPx}px` }}
+                className="relative"
+                onPointerDown={(event) => {
+                  if (event.button !== 0) return;
+                  const target = event.target as HTMLElement;
+                  if (target.closest('[data-timeline-clip="true"], [data-timeline-ruler="true"]')) return;
+                  event.preventDefault();
+                  const next: TimelineMarquee = {
+                    startX: event.clientX,
+                    startY: event.clientY,
+                    currentX: event.clientX,
+                    currentY: event.clientY,
+                    additive: event.ctrlKey || event.metaKey || event.shiftKey,
+                  };
+                  marqueeRef.current = next;
+                  setMarquee(next);
+                }}
+              >
+                {marquee && (() => {
+                  const area = timelineScrollRef.current?.querySelector<HTMLElement>('[data-timeline-area="true"]');
+                  const rect = area?.getBoundingClientRect();
+                  if (!rect) return null;
+                  return (
+                    <div
+                      aria-hidden="true"
+                      className="absolute z-50 border border-sky-300 bg-sky-400/15 pointer-events-none"
+                      style={{
+                        left: `${Math.min(marquee.startX, marquee.currentX) - rect.left}px`,
+                        top: `${Math.min(marquee.startY, marquee.currentY) - rect.top}px`,
+                        width: `${Math.abs(marquee.currentX - marquee.startX)}px`,
+                        height: `${Math.abs(marquee.currentY - marquee.startY)}px`,
+                      }}
+                    />
+                  );
+                })()}
               {/* Time Ruler */}
               <div
+                data-timeline-ruler="true"
                 onPointerDown={(e) => {
+                  e.stopPropagation();
                   const wrap = timelineScrollRef.current;
                   if (!wrap) return;
                   // Defer click behavior until pointer-up so dragging only scrubs.
@@ -2210,6 +2326,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                   return (
                     <div
                       key={txt.id}
+                      data-timeline-clip="true"
+                      data-clip-id={txt.id}
+                      data-clip-track="t1"
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         setSelected({ track: 't1', id: txt.id });
@@ -2265,6 +2384,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                   return (
                     <div
                       key={ov.id}
+                      data-timeline-clip="true"
+                      data-clip-id={ov.id}
+                      data-clip-track="v2"
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         setSelected({ track: 'v2', id: ov.id });
@@ -2314,6 +2436,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                   return (
                     <div
                       key={clip.id}
+                      data-timeline-clip="true"
+                      data-clip-id={clip.id}
+                      data-clip-track="v1"
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         setSelected({ track: 'v1', id: clip.id });
@@ -2367,6 +2492,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                   return (
                     <div
                       key={aud.id}
+                      data-timeline-clip="true"
+                      data-clip-id={aud.id}
+                      data-clip-track="a1"
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         setSelected({ track: 'a1', id: aud.id });

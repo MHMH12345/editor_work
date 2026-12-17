@@ -142,6 +142,20 @@ async function renderTextClipToPngDataUrl(
   return canvas.toDataURL('image/png');
 }
 
+const TIMELINE_STORAGE_KEY = 'framepro-studio-timeline-v1';
+
+function readSavedTimeline<T>(key: string, fallback: T): T {
+  try {
+    if (typeof window === 'undefined') return fallback;
+    const saved = localStorage.getItem(TIMELINE_STORAGE_KEY);
+    if (!saved) return fallback;
+    const parsed = JSON.parse(saved) as Record<string, unknown>;
+    return (parsed[key] as T) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   mediaList,
   onUploadFiles,
@@ -160,21 +174,21 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   const [localFontsLoaded, setLocalFontsLoaded] = useState(false);
 
   // Timeline starts clean. Media is placed only after an explicit user action.
-  const [v1Clips, setV1Clips] = useState<ComposeVisualClip[]>([]);
-  const [v2Overlays, setV2Overlays] = useState<ComposeOverlayClip[]>([]);
-  const [textClips, setTextClips] = useState<ComposeTextClip[]>([]);
-  const [a1Clips, setA1Clips] = useState<ComposeAudioClip[]>([]);
+  const [v1Clips, setV1Clips] = useState<ComposeVisualClip[]>(() => readSavedTimeline('v1Clips', []));
+  const [v2Overlays, setV2Overlays] = useState<ComposeOverlayClip[]>(() => readSavedTimeline('v2Overlays', []));
+  const [textClips, setTextClips] = useState<ComposeTextClip[]>(() => readSavedTimeline('textClips', []));
+  const [a1Clips, setA1Clips] = useState<ComposeAudioClip[]>(() => readSavedTimeline('a1Clips', []));
 
   const [selected, setSelected] = useState<SelectedRef>(null);
   const [playheadSec, setPlayheadSec] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [pxPerSec, setPxPerSec] = useState(48);
+  const [pxPerSec, setPxPerSec] = useState(() => readSavedTimeline('pxPerSec', 48));
 
   // Export settings
-  const [targetFormat, setTargetFormat] = useState('mp4');
-  const [resolution, setResolution] = useState<ComposeResolution>('720p');
-  const [crf, setCrf] = useState(20);
-  const [preset, setPreset] = useState<EncodingSpeedPreset>('veryfast');
+  const [targetFormat, setTargetFormat] = useState(() => readSavedTimeline('targetFormat', 'mp4'));
+  const [resolution, setResolution] = useState<ComposeResolution>(() => readSavedTimeline('resolution', '720p'));
+  const [crf, setCrf] = useState(() => readSavedTimeline('crf', 20));
+  const [preset, setPreset] = useState<EncodingSpeedPreset>(() => readSavedTimeline('preset', 'veryfast'));
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
@@ -185,6 +199,18 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   const [isTimelineFileOver, setIsTimelineFileOver] = useState(false);
   const [pendingDroppedFiles, setPendingDroppedFiles] = useState<string[]>([]);
 
+
+  // Persist the editable timeline locally so refreshes do not discard the user's work.
+  useEffect(() => {
+    try {
+      localStorage.setItem(TIMELINE_STORAGE_KEY, JSON.stringify({
+        v1Clips, v2Overlays, textClips, a1Clips, pxPerSec,
+        targetFormat, resolution, crf, preset,
+      }));
+    } catch (error) {
+      console.warn('Could not save FramePro timeline locally:', error);
+    }
+  }, [v1Clips, v2Overlays, textClips, a1Clips, pxPerSec, targetFormat, resolution, crf, preset]);
 
   // Fetch Windows / System fonts from server
   useEffect(() => {

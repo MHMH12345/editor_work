@@ -696,6 +696,14 @@ async function getSystemFonts(): Promise<SystemFontInfo[]> {
   return cachedFonts;
 }
 
+function removePartialOutput(filePath: string): void {
+  try {
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+  } catch (err) {
+    console.error('Could not remove incomplete output:', filePath, (err as Error).message);
+  }
+}
+
 async function restoreUploadedMedia() {
   const files = fs.readdirSync(UPLOADS_DIR).filter((name) => !name.endsWith('.json'));
   for (const filename of files) {
@@ -732,6 +740,7 @@ async function restoreUploadedMedia() {
       mediaStore.set(id, { item, filePath });
     } catch (err) {
       console.error('Could not restore output "' + filename + '":', (err as Error).message);
+      removePartialOutput(filePath);
     }
   }
 }
@@ -1019,9 +1028,12 @@ async function startServer() {
 
     child.on('close', (code) => {
       activeProcesses.delete(jobId);
-      if (job.status === 'cancelled') return;
+      if (job.status === 'cancelled') {
+        removePartialOutput(outputPath);
+        return;
+      }
 
-      if (code === 0 && fs.existsSync(outputPath)) {
+      if (code === 0 && fs.existsSync(outputPath) && fs.statSync(outputPath).size > 0) {
         const outStat = fs.statSync(outputPath);
         job.status = 'completed';
         job.progress = 100;
@@ -1035,6 +1047,7 @@ async function startServer() {
           })
           .catch(() => {});
       } else {
+        removePartialOutput(outputPath);
         job.status = 'failed';
         job.errorMessage = stderrTail.split('\n').filter(Boolean).slice(-3).join(' | ') || 'فشلت عملية FFmpeg.';
       }
@@ -1188,9 +1201,12 @@ async function startServer() {
       if (concatListPath && fs.existsSync(concatListPath)) {
         fs.unlink(concatListPath, () => {});
       }
-      if (job.status === 'cancelled') return;
+      if (job.status === 'cancelled') {
+        removePartialOutput(outputPath);
+        return;
+      }
 
-      if (code === 0 && fs.existsSync(outputPath)) {
+      if (code === 0 && fs.existsSync(outputPath) && fs.statSync(outputPath).size > 0) {
         const outStat = fs.statSync(outputPath);
         job.status = 'completed';
         job.progress = 100;
@@ -1204,6 +1220,7 @@ async function startServer() {
           })
           .catch(() => {});
       } else {
+        removePartialOutput(outputPath);
         job.status = 'failed';
         job.errorMessage = stderrTail.split('\n').filter(Boolean).slice(-3).join(' | ') || 'فشلت عملية دمج الفيديو.';
       }
@@ -1361,9 +1378,12 @@ async function startServer() {
       for (const p of tempPngPaths) {
         if (fs.existsSync(p)) fs.unlink(p, () => {});
       }
-      if (job.status === 'cancelled') return;
+      if (job.status === 'cancelled') {
+        removePartialOutput(outputPath);
+        return;
+      }
 
-      if (code === 0 && fs.existsSync(outputPath)) {
+      if (code === 0 && fs.existsSync(outputPath) && fs.statSync(outputPath).size > 0) {
         const outStat = fs.statSync(outputPath);
         job.status = 'completed';
         job.progress = 100;
@@ -1377,6 +1397,7 @@ async function startServer() {
           })
           .catch(() => {});
       } else {
+        removePartialOutput(outputPath);
         job.status = 'failed';
         job.errorMessage =
           stderrTail.split('\n').filter(Boolean).slice(-4).join(' | ') || 'فشلت عملية تصدير المونتاج.';

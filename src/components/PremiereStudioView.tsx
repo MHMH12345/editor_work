@@ -673,7 +673,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
         ? baseStart + nextTime
         : start + defaultDuration;
       return {
-        id: \`script-\${Date.now().toString(36)}-\${index}-\${Math.random().toString(36).slice(2, 6)}\`,
+        id: `script-${Date.now().toString(36)}-${index}-${Math.random().toString(36).slice(2, 6)}`,
         text: item.text,
         fontFamily: scriptFont,
         fontSize: scriptFontSize,

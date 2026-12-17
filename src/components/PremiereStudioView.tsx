@@ -891,7 +891,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       setV1Clips((prev) => [...prev, clip]);
       setSelected({ track: 'v1', id: uid });
     },
-    [a1Clips, v1Clips, playheadSec]
+    [playheadSec]
   );
 
   // Files dropped from the desktop are uploaded first, then placed as soon as

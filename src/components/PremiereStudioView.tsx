@@ -532,25 +532,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     };
   }, [a1Clips, playheadSec, isPlaying]);
 
-  // Mouse wheel zoom uses the same centered zoom controller as the buttons.
-  useEffect(() => {
-    const wrap = timelineScrollRef.current;
-    if (!wrap) return;
-    const handleWheel = (e: WheelEvent) => {
-      if (e.ctrlKey) {
-        e.preventDefault();
-        if (Math.abs(e.deltaY) >= 1) zoomTimeline(e.deltaY < 0 ? 1 : -1);
-        return;
-      }
-      // Keep ordinary wheel scrolling separate from zoom to avoid competing zoom gestures.
-      if (e.shiftKey) {
-        e.preventDefault();
-        wrap.scrollLeft += e.deltaY || e.deltaX;
-      }
-    };
-    wrap.addEventListener('wheel', handleWheel, { passive: false });
-    return () => wrap.removeEventListener('wheel', handleWheel);
-  }, [pxPerSec]);
+  // Ctrl+wheel zoom and Shift+wheel horizontal scrolling are handled once on the timeline element.
 
   // Stage pointer drag (move GIFs & Text directly on the monitor)
   useEffect(() => {

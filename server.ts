@@ -1004,8 +1004,13 @@ async function startServer() {
   });
 
   app.get('/api/media/:id/frame/:frameName', (req, res) => {
+    const safeId = path.basename(req.params.id);
+    if (safeId !== req.params.id || !mediaStore.has(safeId)) {
+      res.status(404).end();
+      return;
+    }
     const safeFrame = path.basename(req.params.frameName);
-    const framePath = path.join(THUMBS_DIR, req.params.id, safeFrame);
+    const framePath = path.join(THUMBS_DIR, safeId, safeFrame);
     if (!fs.existsSync(framePath)) {
       res.status(404).end();
       return;

@@ -1274,7 +1274,9 @@ async function startServer() {
     }
 
     const resolution = payload.resolution || '720p';
-    const { width, height } = computeComposeDimensions(resolution);
+    const presetDimensions = computeComposeDimensions(resolution);
+    const width = Math.max(2, Math.min(7680, Math.round(Number(payload.canvasWidth) || presetDimensions.width)));
+    const height = Math.max(2, Math.min(7680, Math.round(Number(payload.canvasHeight) || presetDimensions.height)));
     const targetFormat = resolveOutputExtension(payload.targetFormat || 'mp4', 'montage.mp4');
     const safeCrf = Math.max(0, Math.min(45, Number(payload.crf) || 20));
     const preset: EncodingSpeedPreset = payload.preset || 'veryfast';

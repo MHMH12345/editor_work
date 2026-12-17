@@ -387,15 +387,27 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     return map;
   }, [mediaList]);
 
-  // Remove persisted timeline clips whose source media was deleted from the project.
-  // This prevents hidden audio players from repeatedly requesting deleted media IDs.
+  // Remove timeline clips and stale selections when a source media item is deleted.
   useEffect(() => {
     if (!mediaLoaded) return;
     const validIds = new Set(mediaList.map((item) => item.id));
-    setV1Clips((prev) => prev.filter((clip) => validIds.has(clip.mediaId)));
-    setV2Overlays((prev) => prev.filter((clip) => validIds.has(clip.mediaId)));
-    setA1Clips((prev) => prev.filter((clip) => validIds.has(clip.mediaId)));
-  }, [mediaList, mediaLoaded]);
+    const nextV1 = v1Clips.filter((clip) => validIds.has(clip.mediaId));
+    const nextV2 = v2Overlays.filter((clip) => validIds.has(clip.mediaId));
+    const nextA1 = a1Clips.filter((clip) => validIds.has(clip.mediaId));
+    const removedClipIds = new Set([
+      ...v1Clips.filter((clip) => !validIds.has(clip.mediaId)).map((clip) => clip.id),
+      ...v2Overlays.filter((clip) => !validIds.has(clip.mediaId)).map((clip) => clip.id),
+      ...a1Clips.filter((clip) => !validIds.has(clip.mediaId)).map((clip) => clip.id),
+    ]);
+
+    if (nextV1.length !== v1Clips.length) setV1Clips(nextV1);
+    if (nextV2.length !== v2Overlays.length) setV2Overlays(nextV2);
+    if (nextA1.length !== a1Clips.length) setA1Clips(nextA1);
+    if (removedClipIds.size) {
+      setSelected((current) => current && removedClipIds.has(current.id) ? null : current);
+      setSelectedIds((current) => current.filter((id) => !removedClipIds.has(id)));
+    }
+  }, [mediaList, mediaLoaded, v1Clips, v2Overlays, a1Clips]);
 
   const totalDurationSec = useMemo(
     () =>

@@ -89,6 +89,28 @@ const mediaStore = new Map<string, { item: MediaItem; filePath: string }>();
 const jobsStore = new Map<string, ConversionJob>();
 const activeProcesses = new Map<string, ChildProcess>();
 const previewBuildPromises = new Map<string, Promise<string>>();
+
+function cleanupMediaArtifacts(mediaId: string): void {
+  const cleanup = () => {
+    for (const filename of [
+      `${mediaId}.mp4`,
+      `${mediaId}.m4a`,
+      `${mediaId}.mp4.tmp.mp4`,
+      `${mediaId}.m4a.tmp.m4a`,
+    ]) {
+      fs.rm(path.join(CACHE_DIR, filename), { force: true }, () => {});
+    }
+    fs.rm(path.join(THUMBS_DIR, mediaId), { recursive: true, force: true }, () => {});
+  };
+
+  const pendingPreview = previewBuildPromises.get(mediaId);
+  previewBuildPromises.delete(mediaId);
+  if (pendingPreview) {
+    void pendingPreview.then(cleanup, cleanup);
+  } else {
+    cleanup();
+  }
+}
 let cachedCapabilities: CapabilitiesResponse | null = null;
 let cachedFonts: SystemFontInfo[] | null = null;
 
@@ -877,6 +899,7 @@ async function startServer() {
       return;
     }
     mediaStore.delete(req.params.id);
+    cleanupMediaArtifacts(req.params.id);
     if (!entry.item.isSample && fs.existsSync(entry.filePath)) {
       fs.unlink(entry.filePath, () => {});
       fs.unlink(path.join(UPLOADS_DIR, `${entry.item.id}.json`), () => {});

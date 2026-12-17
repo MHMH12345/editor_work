@@ -65,6 +65,7 @@ type DragTimelineTarget = {
   origDurationSec: number;
   origLane?: number;
   groupIds?: string[];
+  accumulatedDeltaSec?: number;
 };
 
 function computePreviewMotionOffset(
@@ -311,12 +312,22 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [undoTimeline, redoTimeline, selectedIds, v1Clips, v2Overlays, textClips, a1Clips]);
 
+  // Restore the horizontal timeline position after its scroll container is mounted.
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      if (timelineScrollRef.current) {
+        timelineScrollRef.current.scrollLeft = Math.max(0, savedTimelineScrollLeft.current);
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
+
   // Persist the editable timeline locally so refreshes do not discard the user's work.
   useEffect(() => {
     try {
       localStorage.setItem(TIMELINE_STORAGE_KEY, JSON.stringify({
         v1Clips, v2Overlays, textClips, a1Clips, pxPerSec, playheadSec, selected, binFilter,
-        scrollLeft: timelineScrollRef.current?.scrollLeft ?? savedTimelineScrollLeft.current,
+        scrollLeft: savedTimelineScrollLeft.current,
         snapEnabled, snapInterval, trackHeight,
         targetFormat, resolution, canvasWidth, canvasHeight, crf, preset,
       }));
@@ -561,7 +572,8 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     };
   }, [stageDrag]);
 
-  const snapTime = (value: number) => snapEnabled ? Math.max(0, Math.round(value / snapInterval) * snapInterval) : Math.max(0, value);
+  const safeSnapInterval = Math.max(0.01, Number(snapInterval) || 0.5);
+  const snapTime = (value: number) => snapEnabled ? Math.max(0, Math.round(value / safeSnapInterval) * safeSnapInterval) : Math.max(0, value);
 
   const moveSelectedClipsVertically = (direction: -1 | 1) => {
     if (!selected) return;
@@ -595,33 +607,44 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       // repeatedly added the full distance from pointer-down to already-updated
       // clip positions, causing accelerating / runaway movement.
       const rawDeltaSec = (e.clientX - timelineDrag.startClientX) / pxPerSec;
-      const deltaSec = rawDeltaSec;
+      const previousAccumulated = timelineDrag.accumulatedDeltaSec ?? 0;
+      const nextAccumulated = previousAccumulated + rawDeltaSec;
+      const deltaSec = timelineDrag.mode === 'move' && snapEnabled
+        ? snapTime(timelineDrag.origStartSec + nextAccumulated)
+          - snapTime(timelineDrag.origStartSec + previousAccumulated)
+        : rawDeltaSec;
 
-      const updateBounds = <T extends { id: string; startSec: number; durationSec: number }>(
-        list: T[]
-      ): T[] =>
-        list.map((c) => {
-          if (c.id !== timelineDrag.id && !(timelineDrag.groupIds || []).includes(c.id)) return c;
-          if (timelineDrag.mode === 'move') {
-            return {
-              ...c,
-              startSec: Math.max(
-                0,
-                Number((snapEnabled ? snapTime(c.startSec + deltaSec) : c.startSec + deltaSec).toFixed(3))
-              ),
-            };
-          }
-          return {
-            ...c,
-            durationSec: Math.max(0.4, Number((c.durationSec + deltaSec).toFixed(3))),
-          };
-        });
+      const updateMovedGroup = <T extends { id: string; startSec: number }>(list: T[]): T[] =>
+        list.map((clip) =>
+          clip.id === timelineDrag.id || (timelineDrag.groupIds || []).includes(clip.id)
+            ? { ...clip, startSec: Math.max(0, Number((clip.startSec + deltaSec).toFixed(3))) }
+            : clip
+        );
 
-      if (timelineDrag.track === 'v1') setV1Clips(updateBounds);
-      if (timelineDrag.track === 'v2') setV2Overlays(updateBounds);
-      if (timelineDrag.track === 't1') setTextClips(updateBounds);
-      if (timelineDrag.track === 'a1') setA1Clips(updateBounds);
-      setTimelineDrag((current) => current ? { ...current, startClientX: e.clientX } : current);
+      const updateResize = <T extends { id: string; durationSec: number }>(list: T[]): T[] =>
+        list.map((clip) =>
+          clip.id === timelineDrag.id
+            ? { ...clip, durationSec: Math.max(0.4, Number((clip.durationSec + rawDeltaSec).toFixed(3))) }
+            : clip
+        );
+
+      if (timelineDrag.mode === 'move') {
+        // A selected group can span V1, V2, T1 and A1. Apply one common
+        // snapped delta so relative timing stays intact across all tracks.
+        setV1Clips(updateMovedGroup);
+        setV2Overlays(updateMovedGroup);
+        setTextClips(updateMovedGroup);
+        setA1Clips(updateMovedGroup);
+      } else if (timelineDrag.track === 'v1') setV1Clips(updateResize);
+      else if (timelineDrag.track === 'v2') setV2Overlays(updateResize);
+      else if (timelineDrag.track === 't1') setTextClips(updateResize);
+      else if (timelineDrag.track === 'a1') setA1Clips(updateResize);
+
+      setTimelineDrag((current) => current ? {
+        ...current,
+        startClientX: e.clientX,
+        accumulatedDeltaSec: nextAccumulated,
+      } : current);
     };
 
     const onUp = (e: PointerEvent) => {

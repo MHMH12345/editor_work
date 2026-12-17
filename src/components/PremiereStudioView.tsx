@@ -308,25 +308,33 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     }
   }, [activeV1, activeV1Media, playheadSec, isPlaying]);
 
-  // Sync A1 <audio> elements with timeline playhead
+  // Sync A1 audio robustly, including the first play before media metadata is ready.
   useEffect(() => {
     for (const aud of a1Clips) {
       const el = audioRefsMap.current.get(aud.id);
       if (!el) continue;
-      const inRange = playheadSec >= aud.startSec && playheadSec <= aud.startSec + aud.durationSec;
+      const inRange = playheadSec >= aud.startSec && playheadSec < aud.startSec + aud.durationSec;
       el.volume = Math.max(0, Math.min(1, aud.volume));
-      if (inRange) {
+      if (!isPlaying || !inRange) {
+        if (!el.paused) el.pause();
+        continue;
+      }
+      const syncAndPlay = () => {
         const desired = Math.max(0, playheadSec - aud.startSec + aud.sourceOffsetSec);
-        if (Math.abs(el.currentTime - desired) > 0.3) {
-          el.currentTime = desired;
+        if (Number.isFinite(desired) && Math.abs(el.currentTime - desired) > 0.3) {
+          try { el.currentTime = desired; } catch {}
         }
-        if (isPlaying && el.paused) {
-          el.play().catch(() => {});
-        } else if (!isPlaying && !el.paused) {
-          el.pause();
-        }
-      } else if (!el.paused) {
-        el.pause();
+        if (el.paused) void el.play().catch(() => {});
+      };
+      if (el.readyState >= HTMLMediaElement.HAVE_METADATA) {
+        syncAndPlay();
+      } else {
+        const onReady = () => {
+          el.removeEventListener('loadedmetadata', onReady);
+          if (isPlaying) syncAndPlay();
+        };
+        el.addEventListener('loadedmetadata', onReady, { once: true });
+        el.load();
       }
     }
   }, [a1Clips, playheadSec, isPlaying]);
@@ -988,23 +996,6 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                     return;
                   }
                   if (playheadSec >= totalDurationSec - 0.01) setPlayheadSec(0);
-                  const startAt = playheadSec >= totalDurationSec - 0.01 ? 0 : playheadSec;
-                  const videoClip = v1Clips.find((c) => startAt >= c.startSec && startAt < c.startSec + c.durationSec);
-                  if (videoClip) {
-                    const video = v1VideoRef.current;
-                    if (video) {
-                      video.currentTime = Math.max(0, startAt - videoClip.startSec + videoClip.sourceOffsetSec);
-                      void video.play().catch(() => {});
-                    }
-                  }
-                  a1Clips.forEach((clip) => {
-                    if (startAt < clip.startSec || startAt >= clip.startSec + clip.durationSec) return;
-                    const audio = audioRefsMap.current.get(clip.id);
-                    if (!audio) return;
-                    audio.currentTime = Math.max(0, startAt - clip.startSec + clip.sourceOffsetSec);
-                    audio.volume = Math.max(0, Math.min(1, clip.volume));
-                    void audio.play().catch(() => {});
-                  });
                   setIsPlaying(true);
                 }}
                 aria-label={isPlaying ? 'إيقاف مؤقت' : 'تشغيل المونتاج'}

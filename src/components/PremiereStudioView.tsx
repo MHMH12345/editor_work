@@ -1731,6 +1731,18 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                 <div className="p-2 rounded bg-[#121722] border border-[#232B3A] text-slate-200 truncate">
                   <bdi dir="ltr">{mediaById.get(selectedA1.mediaId)?.originalName}</bdi>
                 </div>
+                {(() => {
+                  const media = mediaById.get(selectedA1.mediaId);
+                  const audioStream = media?.streams?.find((stream) => stream.codecType === 'audio');
+                  if (!media) return null;
+                  return <div className="rounded bg-[#0B1019] border border-[#232B3A] p-2 text-[11px] text-slate-400 space-y-1">
+                    <div>المدة الأصلية: {media.durationSec.toFixed(2)} ث</div>
+                    {(audioStream?.codecName || media.audioCodec) ? <div>الترميز: {audioStream?.codecName || media.audioCodec}</div> : null}
+                    {audioStream?.sampleRate ? <div>معدل العينة: {audioStream.sampleRate} Hz</div> : null}
+                    {audioStream?.channels ? <div>القنوات: {audioStream.channels} {audioStream.channelLayout ? '(' + audioStream.channelLayout + ')' : ''}</div> : null}
+                    {(audioStream?.bitrate || media.bitrate) ? <div>معدل البيانات: {((audioStream?.bitrate || media.bitrate) / 1000).toFixed(0)} Kbps</div> : null}
+                  </div>;
+                })()}
                 <div className="space-y-1">
                   <div className="flex justify-between">
                     <span className="text-slate-300">مستوى الصوت</span>

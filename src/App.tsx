@@ -711,6 +711,7 @@ export default function App() {
       {activeTab === 'merge' && (
         <PremiereStudioView
           mediaList={mediaList}
+          onDeleteMedia={handleDeleteMedia}
           onUploadFiles={handleUploadFiles}
           isUploading={isUploading}
           onStartComposeJob={handleStartComposeJob}

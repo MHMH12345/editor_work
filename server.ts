@@ -258,9 +258,12 @@ async function probeMedia(
     }
     return 0;
   }));
-  let durationSec = Number.isFinite(formatDurationSec) && formatDurationSec > 0
+  const safeFormatDurationSec = Number.isFinite(formatDurationSec) && formatDurationSec > 0
     ? formatDurationSec
-    : streamDurationSec;
+    : 0;
+  // Some containers report an incomplete format duration while individual
+  // streams carry a longer, valid duration. Preserve the actual latest stream end.
+  let durationSec = Math.max(safeFormatDurationSec, streamDurationSec);
   if (kind === 'image') durationSec = 5;
   if (kind === 'gif' && durationSec <= 0) durationSec = 3;
   const bitrate = Number(parsed.format?.bit_rate || 0) || 0;

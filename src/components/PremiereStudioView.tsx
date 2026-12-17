@@ -285,6 +285,25 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const v1VideoRef = useRef<HTMLVideoElement | null>(null);
   const audioRefsMap = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const audioPlaybackStateRef = useRef({ playheadSec, isPlaying, a1Clips });
+  audioPlaybackStateRef.current = { playheadSec, isPlaying, a1Clips };
+
+  const syncA1AudioOnMetadata = useCallback((element: HTMLAudioElement) => {
+    const state = audioPlaybackStateRef.current;
+    const clip = state.a1Clips.find((item) => audioRefsMap.current.get(item.id) === element);
+    if (!clip || !state.isPlaying) return;
+
+    const inRange = state.playheadSec >= clip.startSec
+      && state.playheadSec < clip.startSec + clip.durationSec;
+    if (!inRange || element.readyState < HTMLMediaElement.HAVE_METADATA) return;
+
+    element.volume = Math.max(0, Math.min(1, clip.volume));
+    const desired = Math.max(0, state.playheadSec - clip.startSec + clip.sourceOffsetSec);
+    if (Number.isFinite(desired) && Math.abs(element.currentTime - desired) > 0.3) {
+      try { element.currentTime = desired; } catch {}
+    }
+    if (element.paused) void element.play().catch(() => {});
+  }, []);
   // One zoom controller shared by the wheel and both zoom buttons.
   const zoomTimeline = (direction: 1 | -1) => {
     const wrap = timelineScrollRef.current;
@@ -543,46 +562,28 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     }
   }, [activeV1, activeV1Media, playheadSec, isPlaying]);
 
-  // Sync A1 audio without restarting metadata loading on every animation frame.
+  // Keep the A1 preview aligned with the playhead. Metadata readiness is
+  // handled by the audio element's stable onLoadedMetadata callback below.
   useEffect(() => {
-    const pendingMetadata: Array<{ element: HTMLAudioElement; handler: () => void }> = [];
-
     for (const aud of a1Clips) {
       const el = audioRefsMap.current.get(aud.id);
       if (!el) continue;
-      const inRange = playheadSec >= aud.startSec && playheadSec < aud.startSec + aud.durationSec;
+
+      const inRange = playheadSec >= aud.startSec
+        && playheadSec < aud.startSec + aud.durationSec;
       el.volume = Math.max(0, Math.min(1, aud.volume));
       if (!isPlaying || !inRange) {
         if (!el.paused) el.pause();
         continue;
       }
+      if (el.readyState < HTMLMediaElement.HAVE_METADATA) continue;
 
-      const syncAndPlay = () => {
-        const desired = Math.max(0, playheadSec - aud.startSec + aud.sourceOffsetSec);
-        if (Number.isFinite(desired) && Math.abs(el.currentTime - desired) > 0.3) {
-          try { el.currentTime = desired; } catch {}
-        }
-        if (el.paused) void el.play().catch(() => {});
-      };
-
-      if (el.readyState >= HTMLMediaElement.HAVE_METADATA) {
-        syncAndPlay();
-      } else {
-        const onReady = () => {
-          if (isPlaying) syncAndPlay();
-        };
-        pendingMetadata.push({ element: el, handler: onReady });
-        el.addEventListener('loadedmetadata', onReady, { once: true });
-        // The audio element owns its src/preload lifecycle. Calling load() here
-        // on every playhead tick repeatedly resets that load before metadata arrives.
+      const desired = Math.max(0, playheadSec - aud.startSec + aud.sourceOffsetSec);
+      if (Number.isFinite(desired) && Math.abs(el.currentTime - desired) > 0.3) {
+        try { el.currentTime = desired; } catch {}
       }
+      if (el.paused) void el.play().catch(() => {});
     }
-
-    return () => {
-      for (const { element, handler } of pendingMetadata) {
-        element.removeEventListener('loadedmetadata', handler);
-      }
-    };
   }, [a1Clips, playheadSec, isPlaying]);
 
   // Drag a rectangle on empty timeline space to select clips across all tracks.
@@ -1210,6 +1211,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             }}
             src={`/api/media/${encodeURIComponent(aud.mediaId)}/stream`}
             preload="auto"
+            onLoadedMetadata={(event) => syncA1AudioOnMetadata(event.currentTarget)}
           />
         ))}
       </div>

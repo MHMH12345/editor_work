@@ -223,7 +223,14 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     });
   };
   const savedTimelineScrollLeft = useRef<number>(readSavedTimeline('scrollLeft', 0));
-  type TimelineSnapshot = { v1Clips: ComposeVisualClip[]; v2Overlays: ComposeOverlayClip[]; textClips: ComposeTextClip[]; a1Clips: ComposeAudioClip[]; selected: SelectedRef };
+  type TimelineSnapshot = {
+    v1Clips: ComposeVisualClip[];
+    v2Overlays: ComposeOverlayClip[];
+    textClips: ComposeTextClip[];
+    a1Clips: ComposeAudioClip[];
+    selected: SelectedRef;
+    selectedIds: string[];
+  };
   const historyRef = useRef<TimelineSnapshot[]>([]);
   const historyIndexRef = useRef(-1);
   const applyingHistoryRef = useRef(false);
@@ -250,6 +257,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     setTextClips(snapshot.textClips);
     setA1Clips(snapshot.a1Clips);
     setSelected(snapshot.selected);
+    setSelectedIds(snapshot.selectedIds || []);
     window.setTimeout(() => { applyingHistoryRef.current = false; }, 0);
   }, []);
   const undoTimeline = useCallback(() => applyHistory(-1), [applyHistory]);
@@ -301,8 +309,8 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   useEffect(() => {
     // A drag is one user action, not hundreds of pointer-move undo steps.
     if (timelineDrag || stageDrag) return;
-    captureSnapshot({ v1Clips, v2Overlays, textClips, a1Clips, selected });
-  }, [v1Clips, v2Overlays, textClips, a1Clips, selected, captureSnapshot, timelineDrag, stageDrag]);
+    captureSnapshot({ v1Clips, v2Overlays, textClips, a1Clips, selected, selectedIds });
+  }, [v1Clips, v2Overlays, textClips, a1Clips, selected, selectedIds, captureSnapshot, timelineDrag, stageDrag]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

@@ -184,7 +184,6 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   const [isPlaying, setIsPlaying] = useState(false);
   const [pxPerSec, setPxPerSec] = useState(() => readSavedTimeline('pxPerSec', 48));
   const savedTimelineScrollLeft = useRef<number>(readSavedTimeline('scrollLeft', 0));
-  const hasRestoredTimelineScroll = useRef(false);
 
   // Export settings
   const [targetFormat, setTargetFormat] = useState(() => readSavedTimeline('targetFormat', 'mp4'));
@@ -235,17 +234,6 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       console.warn('Could not save FramePro timeline locally:', error);
     }
   }, [v1Clips, v2Overlays, textClips, a1Clips, pxPerSec, playheadSec, selected, binFilter, targetFormat, resolution, crf, preset]);
-
-  useEffect(() => {
-    const wrap = timelineScrollRef.current;
-    if (!wrap || hasRestoredTimelineScroll.current) return;
-    hasRestoredTimelineScroll.current = true;
-    const savedLeft = Math.max(0, savedTimelineScrollLeft.current);
-    requestAnimationFrame(() => {
-      const current = timelineScrollRef.current;
-      if (current) current.scrollLeft = Math.min(savedLeft, Math.max(0, current.scrollWidth - current.clientWidth));
-    });
-  }, []);
 
   // Fetch Windows / System fonts from server
   useEffect(() => {

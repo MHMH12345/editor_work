@@ -202,6 +202,64 @@ test('frame-accurate video trims choose codecs suitable for AVI and animated GIF
   assert.ok(gifArgs.includes('-loop'));
 });
 
+test('still images convert to timed video without creating an empty output', () => {
+  const args = buildFfmpegArgs({
+    inputPath: '/tmp/still.png',
+    outputPath: '/tmp/still.mp4',
+    media: {
+      kind: 'image',
+      hasVideo: false,
+      hasAudio: false,
+      durationSec: 5,
+      videoCodec: 'png',
+      audioCodec: undefined,
+    },
+    mode: 'trim_convert',
+    trim: {
+      enabled: true,
+      startSec: 1,
+      endSec: 3,
+      precision: 'lossless_copy',
+    },
+    quality: baseQuality,
+  });
+
+  assert.ok(args.indexOf('-loop') < args.indexOf('-i'));
+  assert.equal(args[args.indexOf('-t') + 1], '2.000');
+  assert.ok(args.includes('-c:v'));
+  assert.ok(!args.includes('-vn'));
+  assert.ok(args.includes('-an'));
+});
+
+test('still-image trim preserves a single image instead of stripping all streams', () => {
+  const args = buildFfmpegArgs({
+    inputPath: '/tmp/still.png',
+    outputPath: '/tmp/still_trimmed.png',
+    media: {
+      kind: 'image',
+      hasVideo: false,
+      hasAudio: false,
+      durationSec: 5,
+      videoCodec: 'png',
+      audioCodec: undefined,
+    },
+    mode: 'trim',
+    trim: {
+      enabled: true,
+      startSec: 1,
+      endSec: 3,
+      precision: 'frame_accurate',
+    },
+    quality: baseQuality,
+  });
+
+  assert.ok(args.includes('-frames:v'));
+  assert.ok(args.includes('1'));
+  assert.ok(args.includes('-c:v'));
+  assert.ok(args.includes('copy'));
+  assert.ok(!args.includes('-vn'));
+});
+
 test('canStreamCopyToContainer detects compatible MKV to MP4 copy', () => {
   assert.equal(
     canStreamCopyToContainer(

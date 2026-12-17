@@ -533,11 +533,11 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       if (item.kind === 'audio') {
         const clipId = uid;
         setA1Clips((prev) => {
-          const lastEnd = prev.reduce((m, c) => Math.max(m, c.startSec + c.durationSec), 0);
+          
           const clip: ComposeAudioClip = {
             id: clipId,
             mediaId: item.id,
-            startSec: Number(lastEnd.toFixed(2)),
+            startSec: Number(playheadSec.toFixed(2)),
             durationSec: Math.max(1, item.durationSec || 5),
             sourceOffsetSec: 0,
             volume: 1,
@@ -567,12 +567,11 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
         return;
       }
 
-      // Video or Static Image -> append sequentially on Track V1
-      const lastEnd = v1Clips.reduce((m, c) => Math.max(m, c.startSec + c.durationSec), 0);
+      // Video or Static Image -> place at playhead; independent clips can overlap.
       const clip: ComposeVisualClip = {
         id: uid,
         mediaId: item.id,
-        startSec: Number(lastEnd.toFixed(2)),
+        startSec: Number(playheadSec.toFixed(2)),
         durationSec: item.kind === 'image' ? 4 : Math.max(0.5, item.durationSec || 5),
         sourceOffsetSec: 0,
         volume: 1,

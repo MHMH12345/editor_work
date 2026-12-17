@@ -158,77 +158,13 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   ]);
   const [localFontsLoaded, setLocalFontsLoaded] = useState(false);
 
-  // Timeline tracks
-  const [v1Clips, setV1Clips] = useState<ComposeVisualClip[]>(() => {
-    const firstImg = mediaList.find((m) => m.kind === 'image');
-    const firstVid = mediaList.find((m) => m.kind === 'video');
-    if (firstImg) {
-      return [{ id: 'v1-init', mediaId: firstImg.id, startSec: 0, durationSec: 4, sourceOffsetSec: 0, volume: 1 }];
-    }
-    if (firstVid) {
-      return [
-        {
-          id: 'v1-init',
-          mediaId: firstVid.id,
-          startSec: 0,
-          durationSec: Math.min(6, firstVid.durationSec || 5),
-          sourceOffsetSec: 0,
-          volume: 1,
-        },
-      ];
-    }
-    return [];
-  });
-  const [v2Overlays, setV2Overlays] = useState<ComposeOverlayClip[]>(() => {
-    const gif = mediaList.find((m) => m.kind === 'gif');
-    return gif
-      ? [
-          {
-            id: 'v2-init',
-            mediaId: gif.id,
-            startSec: 0.5,
-            durationSec: 4,
-            xPct: 80,
-            yPct: 24,
-            wPct: 18,
-            motion: 'float',
-          },
-        ]
-      : [];
-  });
-  const [textClips, setTextClips] = useState<ComposeTextClip[]>([
-    {
-      id: 'txt-init',
-      text: 'عنوان الفيديو الرئيسي',
-      fontFamily: 'IBM Plex Sans Arabic',
-      fontSize: 48,
-      color: '#FFFFFF',
-      bgColor: '#0B0E14',
-      hasBg: true,
-      bold: true,
-      startSec: 0,
-      durationSec: 4,
-      xPct: 50,
-      yPct: 78,
-    },
-  ]);
-  const [a1Clips, setA1Clips] = useState<ComposeAudioClip[]>(() => {
-    const aud = mediaList.find((m) => m.kind === 'audio');
-    return aud
-      ? [
-          {
-            id: 'a1-init',
-            mediaId: aud.id,
-            startSec: 0,
-            durationSec: Math.min(8, aud.durationSec || 6),
-            sourceOffsetSec: 0,
-            volume: 0.9,
-          },
-        ]
-      : [];
-  });
+  // Timeline starts clean. Media is placed only after an explicit user action.
+  const [v1Clips, setV1Clips] = useState<ComposeVisualClip[]>([]);
+  const [v2Overlays, setV2Overlays] = useState<ComposeOverlayClip[]>([]);
+  const [textClips, setTextClips] = useState<ComposeTextClip[]>([]);
+  const [a1Clips, setA1Clips] = useState<ComposeAudioClip[]>([]);
 
-  const [selected, setSelected] = useState<SelectedRef>({ track: 't1', id: 'txt-init' });
+  const [selected, setSelected] = useState<SelectedRef>(null);
   const [playheadSec, setPlayheadSec] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [pxPerSec, setPxPerSec] = useState(48);
@@ -243,41 +179,8 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const v1VideoRef = useRef<HTMLVideoElement | null>(null);
   const audioRefsMap = useRef<Map<string, HTMLAudioElement>>(new Map());
-  const didSeedRef = useRef(false);
   const [stageDrag, setStageDrag] = useState<DragStageTarget | null>(null);
   const [timelineDrag, setTimelineDrag] = useState<DragTimelineTarget | null>(null);
-
-  // Auto-seed starter tracks if mediaList arrives after initial mount
-  useEffect(() => {
-    if (didSeedRef.current || mediaList.length === 0) return;
-    didSeedRef.current = true;
-    setV1Clips((prev) => {
-      if (prev.length > 0) return prev;
-      const firstImg = mediaList.find((m) => m.kind === 'image');
-      const firstVid = mediaList.find((m) => m.kind === 'video');
-      if (firstImg) {
-        return [{ id: 'v1-init', mediaId: firstImg.id, startSec: 0, durationSec: 4, sourceOffsetSec: 0, volume: 1 }];
-      }
-      if (firstVid) {
-        return [{ id: 'v1-init', mediaId: firstVid.id, startSec: 0, durationSec: Math.min(6, firstVid.durationSec || 5), sourceOffsetSec: 0, volume: 1 }];
-      }
-      return prev;
-    });
-    setV2Overlays((prev) => {
-      if (prev.length > 0) return prev;
-      const gif = mediaList.find((m) => m.kind === 'gif');
-      return gif
-        ? [{ id: 'v2-init', mediaId: gif.id, startSec: 0.5, durationSec: 4, xPct: 80, yPct: 24, wPct: 18, motion: 'float' }]
-        : prev;
-    });
-    setA1Clips((prev) => {
-      if (prev.length > 0) return prev;
-      const aud = mediaList.find((m) => m.kind === 'audio');
-      return aud
-        ? [{ id: 'a1-init', mediaId: aud.id, startSec: 0, durationSec: Math.min(8, aud.durationSec || 6), sourceOffsetSec: 0, volume: 0.9 }]
-        : prev;
-    });
-  }, [mediaList]);
 
   // Fetch Windows / System fonts from server
   useEffect(() => {
@@ -756,9 +659,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       </div>
 
       {/* Top 3-Column Premiere Workspace */}
-      <div className="lg:flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-[270px_1fr_310px] lg:overflow-hidden">
+      <div dir="ltr" className="lg:flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-[270px_1fr_310px] lg:overflow-hidden">
         {/* Column 1 (Right in RTL): Project Media & Assets Bin */}
-        <aside className="border-b lg:border-b-0 lg:border-e border-[#232B3A] bg-[#0E131C] flex flex-col min-h-0 lg:overflow-hidden">
+        <aside dir="rtl" className="border-b lg:border-b-0 lg:border-e border-[#232B3A] bg-[#0E131C] flex flex-col min-h-0 lg:overflow-hidden">
           <div className="p-3 border-b border-[#232B3A] space-y-2.5 shrink-0">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-xs font-bold text-slate-100 flex items-center gap-1.5">
@@ -886,7 +789,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
         </aside>
 
         {/* Column 2 (Center): Interactive Program Monitor */}
-        <section className="flex flex-col bg-[#080B10] min-w-0 min-h-[280px] border-b lg:border-b-0 border-[#232B3A]">
+        <section dir="rtl" className="flex flex-col bg-[#080B10] min-w-0 min-h-[280px] border-b lg:border-b-0 border-[#232B3A]">
           <div className="px-4 py-2 border-b border-[#1A212E] bg-[#0D121A] flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-slate-200 flex items-center gap-1.5">
               <Clapperboard className="w-4 h-4 text-amber-400" />
@@ -1059,7 +962,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
         </section>
 
         {/* Column 3 (Left in RTL): Inspector & Export */}
-        <aside className="border-t lg:border-t-0 lg:border-s border-[#232B3A] bg-[#0E131C] flex flex-col min-h-0 lg:overflow-y-auto">
+        <aside dir="rtl" className="border-t lg:border-t-0 lg:border-s border-[#232B3A] bg-[#0E131C] flex flex-col min-h-0 lg:overflow-y-auto">
           <div className="p-3.5 space-y-4 flex-1">
             <div className="flex items-center justify-between border-b border-[#1E2636] pb-2.5">
               <h2 className="text-xs font-bold text-slate-100">
@@ -1626,9 +1529,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
           </div>
         </div>
 
-        <div className="flex">
-          {/* Pinned Track Labels (Right side in RTL) */}
-          <div className="w-24 sm:w-28 shrink-0 border-e border-[#232B3A] bg-[#0E131C] select-none">
+        <div dir="ltr" className="flex">
+          {/* Pinned Track Labels (fixed on the left like a conventional editor) */}
+          <div dir="rtl" className="w-24 sm:w-28 shrink-0 border-e border-[#232B3A] bg-[#0E131C] select-none">
             <div className="h-6 border-b border-[#1A212E] text-[10px] text-slate-500 flex items-center justify-center">
               الزمن
             </div>

@@ -808,6 +808,14 @@ async function finalizeOutputJob(
 }
 
 async function restoreUploadedMedia() {
+  // Files created before this marker are legacy outputs. New outputs must have
+  // a completion sidecar or they are treated as interrupted renders.
+  const completionCutoffPath = path.join(OUTPUTS_DIR, '.framepro-completion-v1');
+  if (!fs.existsSync(completionCutoffPath)) {
+    fs.writeFileSync(completionCutoffPath, new Date().toISOString(), 'utf8');
+  }
+  const legacyOutputCutoffMs = fs.statSync(completionCutoffPath).mtimeMs;
+
   const files = fs.readdirSync(UPLOADS_DIR).filter((name) => !name.endsWith('.json'));
   for (const filename of files) {
     const filePath = path.join(UPLOADS_DIR, filename);
@@ -832,6 +840,7 @@ async function restoreUploadedMedia() {
   const outputFiles = fs.readdirSync(OUTPUTS_DIR).filter((name) => {
     const filePath = path.join(OUTPUTS_DIR, name);
     return fs.statSync(filePath).isFile()
+      && !name.startsWith('.')
       && !name.endsWith('.tmp')
       && !name.endsWith('.complete.json');
   });
@@ -852,6 +861,8 @@ async function restoreUploadedMedia() {
         if (marker.version !== 1 || marker.outputFilename !== filename || marker.sizeBytes !== stat.size) {
           throw new Error('بيانات اكتمال التصدير لا تطابق الملف الموجود.');
         }
+      } else if (stat.mtimeMs >= legacyOutputCutoffMs) {
+        throw new Error('ملف ناتج بدون علامة اكتمال؛ ربما توقفت عملية التصدير قبل انتهائها.');
       }
 
       const item = await probeMedia(filePath, id, filename, false);

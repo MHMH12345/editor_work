@@ -1738,7 +1738,8 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                   const rect = wrap.getBoundingClientRect();
                   const x = e.clientX - rect.left + wrap.scrollLeft;
                   setPlayheadSec(Math.max(0, Math.min(totalDurationSec, Number((x / pxPerSec).toFixed(3)))));
-                  // Ruler clicks only seek/scrub; playback is controlled by the Play/Pause button.
+                  // Clicking or dragging the ruler seeks and starts full timeline playback.
+                  setIsPlaying(true);
                   setTimelineDrag({
                     track: 'v1',
                     id: 'playhead',

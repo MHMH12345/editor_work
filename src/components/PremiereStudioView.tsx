@@ -354,14 +354,18 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       if (Math.abs(e.deltaY) < 1) return;
       e.preventDefault();
       const rect = wrap.getBoundingClientRect();
-      const pointerX = e.clientX - rect.left;
-      const anchorSec = (wrap.scrollLeft + pointerX) / pxPerSec;
+      const pointerX = Math.max(0, Math.min(wrap.clientWidth, e.clientX - rect.left - wrap.clientLeft));
+      const anchorContentX = wrap.scrollLeft + pointerX;
+      const anchorSec = anchorContentX / pxPerSec;
       const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
       const nextScale = Math.max(8, Math.min(4000, Math.round(pxPerSec * factor)));
+      if (nextScale === pxPerSec) return;
       setPxPerSec(nextScale);
-      requestAnimationFrame(() => {
-        wrap.scrollLeft = Math.max(0, anchorSec * nextScale - pointerX);
-      });
+      // Wait for React to apply the new track width before restoring the exact pointer anchor.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const maxScroll = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
+        wrap.scrollLeft = Math.max(0, Math.min(maxScroll, anchorSec * nextScale - pointerX));
+      }));
     };
     wrap.addEventListener('wheel', handleWheel, { passive: false });
     return () => wrap.removeEventListener('wheel', handleWheel);

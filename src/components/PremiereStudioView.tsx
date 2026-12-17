@@ -2246,7 +2246,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             <div className="h-6 border-b border-[#1A212E] text-[10px] text-slate-500 flex items-center justify-center">
               الزمن
             </div>
-            <div className="h-9 border-b border-[#1A212E] px-2 flex items-center gap-1.5 text-[11px] font-medium text-amber-300">
+            <div style={{ height: `${trackHeight}px` }} className="border-b border-[#1A212E] px-2 flex items-center gap-1.5 text-[11px] font-medium text-amber-300">
               <Type className="w-3.5 h-3.5 shrink-0" />
               <span>T1 نصوص</span>
             </div>
@@ -2254,11 +2254,11 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
               <span>V2 GIF</span>
             </div>
-            <div className="h-10 border-b border-[#1A212E] px-2 flex items-center gap-1.5 text-[11px] font-medium text-emerald-300">
+            <div style={{ height: `${trackHeight + 4}px` }} className="border-b border-[#1A212E] px-2 flex items-center gap-1.5 text-[11px] font-medium text-emerald-300">
               <Film className="w-3.5 h-3.5 shrink-0" />
               <span>V1 مرئي</span>
             </div>
-            <div className="h-9 px-2 flex items-center gap-1.5 text-[11px] font-medium text-violet-300">
+            <div style={{ height: `${trackHeight}px` }} className="px-2 flex items-center gap-1.5 text-[11px] font-medium text-violet-300">
               <Music className="w-3.5 h-3.5 shrink-0" />
               <span>A1 صوت</span>
             </div>

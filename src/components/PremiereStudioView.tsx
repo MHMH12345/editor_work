@@ -1651,7 +1651,6 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             onDrop={(e) => {
               if (!e.dataTransfer?.files?.length) return;
               e.preventDefault();
-              e.stopPropagation();
               setIsTimelineFileOver(false);
               void handleTimelineFilesDrop(e.dataTransfer.files);
             }}

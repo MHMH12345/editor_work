@@ -235,6 +235,8 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   const [preset, setPreset] = useState<EncodingSpeedPreset>(() => readSavedTimeline('preset', 'veryfast'));
 
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const previewAreaRef = useRef<HTMLDivElement | null>(null);
+  const [previewAreaSize, setPreviewAreaSize] = useState({ width: 0, height: 0 });
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const v1VideoRef = useRef<HTMLVideoElement | null>(null);
   const audioRefsMap = useRef<Map<string, HTMLAudioElement>>(new Map());
@@ -399,6 +401,30 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   }, [v1Clips, playheadSec]);
 
   const activeV1Media = activeV1 ? mediaById.get(activeV1.mediaId) || null : null;
+
+  const previewAspectRatio = activeV1Media?.width && activeV1Media?.height
+    ? activeV1Media.width / activeV1Media.height
+    : resolution === 'vertical_1080' ? 9 / 16 : resolution === 'square_1080' ? 1 : 16 / 9;
+
+  useEffect(() => {
+    const area = previewAreaRef.current;
+    if (!area) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      setPreviewAreaSize({ width, height });
+    });
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, []);
+
+  const previewStageSize = useMemo(() => {
+    const availableWidth = Math.max(0, previewAreaSize.width - 16);
+    const availableHeight = Math.max(0, previewAreaSize.height - 16);
+    if (!availableWidth || !availableHeight) return { width: '100%', height: '100%' };
+    const width = Math.min(availableWidth, availableHeight * previewAspectRatio);
+    const height = width / previewAspectRatio;
+    return { width: `${Math.floor(width)}px`, height: `${Math.floor(height)}px` };
+  }, [previewAreaSize, previewAspectRatio]);
 
   const activeOverlays = useMemo(
     () =>
@@ -1060,14 +1086,14 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             </div>
           </div>
 
-          <div className="flex-1 min-h-[420px] lg:min-h-0 flex items-center justify-center p-2 overflow-hidden">
+          <div ref={previewAreaRef} className="flex-1 min-h-[420px] lg:min-h-0 flex items-center justify-center p-2 overflow-hidden">
             <div
               ref={stageRef}
               dir="ltr"
               style={{
-                aspectRatio: resolution === 'vertical_1080' ? '9 / 16' : resolution === 'square_1080' ? '1 / 1' : '16 / 9',
-                width: '100%',
-                height: 'auto',
+                aspectRatio: previewAspectRatio,
+                width: previewStageSize.width,
+                height: previewStageSize.height,
                 maxWidth: '100%',
                 maxHeight: '100%',
               }}

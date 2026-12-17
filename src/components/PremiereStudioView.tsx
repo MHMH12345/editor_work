@@ -1725,7 +1725,8 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                 أفلت الملفات هنا — سيتعرف البرنامج على نوعها ويضيف الصوت إلى A1 والفيديو والصور إلى V1 وGIF إلى V2
               </div>
             )}
-            <div style={{ width: `${trackWidthPx}px` }} className="relative">
+            <div style={{ width: `calc(100% + ${trackWidthPx}px)` }}>
+              <div style={{ width: `${trackWidthPx}px`, marginLeft: '50%' }} className="relative">
               {/* Time Ruler */}
               <div
                 onPointerDown={(e) => {
@@ -1965,6 +1966,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                 className="absolute top-0 bottom-0 w-0.5 bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.85)] pointer-events-none z-30"
               >
                 <div className="w-2.5 h-2.5 bg-rose-500 rotate-45 -translate-x-1/2" />
+              </div>
               </div>
             </div>
           </div>

@@ -459,7 +459,9 @@ export default function App() {
         }
       }}
       onDragLeave={(e) => {
-        if (e.currentTarget === e.target) {
+        // Clear the full-screen import overlay when the pointer leaves the app,
+        // including when it leaves from a nested timeline/library element.
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
           setGlobalDragOver(false);
         }
       }}
@@ -467,6 +469,10 @@ export default function App() {
         if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
           e.preventDefault();
           setGlobalDragOver(false);
+          // The editing timeline handles its own upload + placement flow.
+          // Do not upload the same dropped files a second time here.
+          const target = e.target as HTMLElement | null;
+          if (target?.closest('[data-testid="premiere-timeline-scroll"]')) return;
           handleUploadFiles(e.dataTransfer.files);
         }
       }}

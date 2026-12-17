@@ -997,6 +997,10 @@ async function startServer() {
       res.status(400).json({ error: 'الملف المصدر لا يحتوي على مسار صوتي يمكن تصديره.' });
       return;
     }
+    if (mode !== 'trim' && outputMeta?.category === 'image' && entry.item.kind === 'audio') {
+      res.status(400).json({ error: 'لا يمكن إنشاء صورة متحركة من ملف صوتي فقط.' });
+      return;
+    }
 
     const clampedTrim = clampTrimRange(trim.startSec, trim.endSec, entry.item.durationSec);
     const safeTrim: TrimConfig = {

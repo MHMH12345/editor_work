@@ -1084,7 +1084,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
         .filter((clipId) => existingIds.has(clipId));
       if (!sourceIds.includes(id)) sourceIds.push(id);
 
-      const idMap = new Map(sourceIds.map((clipId) => [
+      const idMap = new Map<string, string>(sourceIds.map((clipId): [string, string] => [
         clipId,
         `${clipId}-copy-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
       ]));

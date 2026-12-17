@@ -38,7 +38,7 @@ interface PremiereStudioViewProps {
   mediaList: MediaItem[];
   mediaLoaded: boolean;
   onDeleteMedia: (id: string) => Promise<void> | void;
-  onUploadFiles: (files: FileList) => Promise<void>;
+  onUploadFiles: (files: FileList) => Promise<MediaItem[]>;
   isUploading: boolean;
   onStartComposeJob: (payload: ComposeRequestPayload) => Promise<void>;
   isSubmitting: boolean;
@@ -330,7 +330,6 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   const [marquee, setMarquee] = useState<TimelineMarquee | null>(null);
   const marqueeRef = useRef<TimelineMarquee | null>(null);
   const [isTimelineFileOver, setIsTimelineFileOver] = useState(false);
-  const [pendingDroppedFiles, setPendingDroppedFiles] = useState<string[]>([]);
 
 
   useEffect(() => {
@@ -903,35 +902,18 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
         file.type.startsWith('image/') || /\.(gif|mkv|avi|mov|webm|mp3|wav|flac|m4a|aac|ogg|mp4|m4v|jpg|jpeg|png|webp)$/i.test(name);
     });
     if (!accepted.length) return;
-    setPendingDroppedFiles((prev) => [...prev, ...accepted.map((f) => f.name)]);
     const transfer = new DataTransfer();
     accepted.forEach((file) => transfer.items.add(file));
     try {
-      await onUploadFiles(transfer.files);
+      // Use the exact media records returned by the upload operation. Names
+      // are not unique, so matching against the library can pick an older file.
+      const uploadedItems = await onUploadFiles(transfer.files);
+      uploadedItems.forEach((item) => addAssetToTimeline(item));
     } catch (error) {
-      setPendingDroppedFiles((prev) => prev.filter((name) => !accepted.some((f) => f.name === name)));
       console.error('Timeline upload failed:', error);
       window.alert('تعذر رفع الملف. راجع رسالة الخطأ أو جرّب الملف مرة أخرى.');
     }
-  }, [onUploadFiles]);
-
-  useEffect(() => {
-    if (!pendingDroppedFiles.length || !mediaList.length) return;
-    const remaining = [...pendingDroppedFiles];
-    const ready: MediaItem[] = [];
-    for (const name of pendingDroppedFiles) {
-      const found = mediaList.find((item) => item.originalName === name && !ready.some((r) => r.id === item.id));
-      if (found) {
-        ready.push(found);
-        const index = remaining.indexOf(name);
-        if (index >= 0) remaining.splice(index, 1);
-      }
-    }
-    if (ready.length) {
-      ready.forEach((item) => addAssetToTimeline(item));
-      setPendingDroppedFiles(remaining);
-    }
-  }, [mediaList, pendingDroppedFiles, addAssetToTimeline]);
+  }, [onUploadFiles, addAssetToTimeline]);
 
   const addNewTextClip = () => {
     const uid = `txt-${Date.now().toString(36)}`;

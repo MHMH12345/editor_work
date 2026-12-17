@@ -420,17 +420,46 @@ export function buildFfmpegArgs(params: {
   }
 
   if (mode === 'trim' && trim.precision === 'frame_accurate') {
+    const sourceExt = inputPath.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || '';
+    const sourceFormat = getFormatMeta(sourceExt);
+
     if (media.hasVideo) {
-      args.push('-c:v', 'libx264', '-crf', '16', '-preset', 'veryfast', '-pix_fmt', 'yuv420p');
+      const videoCodec = sourceFormat?.defaultVideoCodec || 'libx264';
+      if (videoCodec === 'gif') {
+        args.push(
+          '-vf',
+          'fps=15,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse',
+          '-loop',
+          '0'
+        );
+      } else {
+        args.push('-c:v', videoCodec);
+        if (videoCodec === 'libx264' || videoCodec === 'libx265') {
+          args.push('-crf', '16', '-preset', 'veryfast', '-pix_fmt', 'yuv420p');
+        } else if (videoCodec === 'libvpx-vp9' || videoCodec === 'libvpx') {
+          args.push('-crf', '24', '-b:v', '0', '-deadline', 'realtime');
+        } else if (videoCodec === 'libaom-av1') {
+          args.push('-crf', '28', '-b:v', '0', '-cpu-used', '8');
+        } else {
+          args.push('-q:v', '3');
+        }
+      }
     } else {
       args.push('-vn');
     }
+
     if (media.hasAudio) {
-      args.push('-c:a', 'aac', '-b:a', '256k');
+      const audioCodec = sourceFormat?.defaultAudioCodec && sourceFormat.defaultAudioCodec !== 'none'
+        ? sourceFormat.defaultAudioCodec
+        : 'aac';
+      args.push('-c:a', audioCodec);
+      if (audioCodec !== 'flac' && audioCodec !== 'pcm_s16le') {
+        args.push('-b:a', '256k');
+      }
     } else {
       args.push('-an');
     }
-    if (outputPath.toLowerCase().endsWith('.mp4')) {
+    if (outputPath.toLowerCase().endsWith('.mp4') || outputPath.toLowerCase().endsWith('.mov')) {
       args.push('-movflags', '+faststart');
     }
     args.push(outputPath);

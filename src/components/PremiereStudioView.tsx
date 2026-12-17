@@ -859,9 +859,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        if (window.confirm(`حذف "${item.originalName}" نهائيًا من المشروع؟ سيتم حذف الملف من التخزين وإزالته من عناصر التايم لاين.`)) {
-                          void onDeleteMedia(item.id);
-                        }
+                        void onDeleteMedia(item.id);
                       }}
                       title="حذف الوسيط نهائيًا من المشروع"
                       aria-label={`حذف ${item.originalName} نهائيًا`}

@@ -197,6 +197,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   const [playheadSec, setPlayheadSec] = useState(() => readSavedTimeline('playheadSec', 0));
   const [isPlaying, setIsPlaying] = useState(false);
   const [pxPerSec, setPxPerSec] = useState(() => readSavedTimeline('pxPerSec', 48));
+  const [snapEnabled, setSnapEnabled] = useState<boolean>(() => readSavedTimeline('snapEnabled', true));
+  const [snapInterval, setSnapInterval] = useState<number>(() => readSavedTimeline('snapInterval', 0.5));
+  const [trackHeight, setTrackHeight] = useState<number>(() => readSavedTimeline('trackHeight', 36));
   const fitTimelineToView = () => {
     const wrap = timelineScrollRef.current;
     if (!wrap || totalDurationSec <= 0) return;
@@ -310,12 +313,13 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       localStorage.setItem(TIMELINE_STORAGE_KEY, JSON.stringify({
         v1Clips, v2Overlays, textClips, a1Clips, pxPerSec, playheadSec, selected, binFilter,
         scrollLeft: timelineScrollRef.current?.scrollLeft ?? savedTimelineScrollLeft.current,
+        snapEnabled, snapInterval, trackHeight,
         targetFormat, resolution, canvasWidth, canvasHeight, crf, preset,
       }));
     } catch (error) {
       console.warn('Could not save FramePro timeline locally:', error);
     }
-  }, [v1Clips, v2Overlays, textClips, a1Clips, pxPerSec, playheadSec, selected, binFilter, targetFormat, resolution, canvasWidth, canvasHeight, crf, preset]);
+  }, [v1Clips, v2Overlays, textClips, a1Clips, pxPerSec, playheadSec, selected, binFilter, snapEnabled, snapInterval, trackHeight, targetFormat, resolution, canvasWidth, canvasHeight, crf, preset]);
 
   // Fetch Windows / System fonts from server
   useEffect(() => {
@@ -553,6 +557,22 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     };
   }, [stageDrag]);
 
+  const snapTime = (value: number) => snapEnabled ? Math.max(0, Math.round(value / snapInterval) * snapInterval) : Math.max(0, value);
+
+  const moveSelectedClipsVertically = (direction: -1 | 1) => {
+    if (!selected) return;
+    if (selected.track === 'v1') setV1Clips((list) => reorderClip(list, selected.id, direction));
+    else if (selected.track === 'v2') setV2Overlays((list) => reorderClip(list, selected.id, direction));
+    else if (selected.track === 't1') setTextClips((list) => reorderClip(list, selected.id, direction));
+    else setA1Clips((list) => reorderClip(list, selected.id, direction));
+  };
+  const reorderClip = <T extends { id: string }>(list: T[], id: string, direction: -1 | 1): T[] => {
+    const from = list.findIndex((item) => item.id === id);
+    const to = Math.max(0, Math.min(list.length - 1, from + direction));
+    if (from < 0 || from === to) return list;
+    const next = [...list]; [next[from], next[to]] = [next[to], next[from]]; return next;
+  };
+
   // Timeline drag (move or resize clips, or scrub playhead)
   useEffect(() => {
     if (!timelineDrag) return;
@@ -567,7 +587,8 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
         return;
       }
 
-      const deltaSec = (e.clientX - timelineDrag.startClientX) / pxPerSec;
+      const rawDeltaSec = (e.clientX - timelineDrag.startClientX) / pxPerSec;
+      const deltaSec = timelineDrag.mode === 'move' ? snapTime(timelineDrag.origStartSec + rawDeltaSec) - timelineDrag.origStartSec : rawDeltaSec;
 
       const updateBounds = <T extends { id: string; startSec: number; durationSec: number }>(
         list: T[]
@@ -616,6 +637,8 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
         setIsPlaying((playing) => !playing);
         return;
       }
+      if (event.shiftKey && event.key === '4') { event.preventDefault(); fitTimelineToView(); return; }
+      if (event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) { event.preventDefault(); moveSelectedClipsVertically(event.key === 'ArrowUp' ? -1 : 1); return; }
       if (event.code === 'KeyS' && !event.ctrlKey && !event.metaKey && !event.altKey) {
         event.preventDefault();
         event.stopPropagation();
@@ -1924,6 +1947,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            <label className="text-[10px] text-slate-400 flex items-center gap-1">ارتفاع التراك <input aria-label="ارتفاع التراكات" type="range" min="24" max="88" step="2" value={trackHeight} onChange={(e) => setTrackHeight(Number(e.target.value))} className="w-16" /></label>
             <button
               type="button"
               onClick={splitSelectedAtPlayhead}
@@ -1945,6 +1969,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             <span className="font-mono-tabular text-[11px] text-amber-400 w-16 text-center">
               {pxPerSec >= 1000 ? `${(1000 / pxPerSec).toFixed(2)} ms/px` : `${Math.round(pxPerSec)} px/s`}
             </span>
+            <button type="button" onClick={() => setSnapEnabled((value) => !value)} title="تشغيل أو إيقاف الالتقاط للشبكة" className={`px-2 py-1 rounded border text-[10px] ${snapEnabled ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-[#141A26] border-[#232B3A] text-slate-400'}`}>Snap {snapEnabled ? 'ON' : 'OFF'}</button>
             <button type="button" onClick={fitTimelineToView} title="إظهار المشروع كاملًا (Shift+4)" className="px-2 py-1 rounded bg-[#141A26] hover:bg-[#1E2738] border border-[#232B3A] text-[10px] text-emerald-300">ملاءمة الكل</button>
             <button
               type="button"
@@ -2075,7 +2100,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               </div>
 
               {/* Track T1: Text Clips */}
-              <div className="relative h-9 border-b border-[#1A212E]">
+              <div style={{ height: `${trackHeight}px` }} className="relative border-b border-[#1A212E]">
                 {textClips.map((txt) => {
                   const isSel = selected?.track === 't1' && selected.id === txt.id;
                   return (
@@ -2133,7 +2158,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                 const media = mediaById.get(ov.mediaId);
                 const isSel = selected?.track === 'v2' && selected.id === ov.id;
                 return (
-                  <div key={ov.id} className="relative h-9 border-b border-[#1A212E]">
+                  <div key={ov.id} style={{ height: `${trackHeight}px` }} className="relative border-b border-[#1A212E]">
                     <div
                       onPointerDown={(e) => {
                         e.stopPropagation();
@@ -2179,7 +2204,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               })}
 
               {/* Track V1: Video & Images */}
-              <div className="relative h-10 border-b border-[#1A212E]">
+              <div style={{ height: `${trackHeight + 4}px` }} className="relative border-b border-[#1A212E]">
                 {v1Clips.map((clip) => {
                   const media = mediaById.get(clip.mediaId);
                   const isSel = selected?.track === 'v1' && selected.id === clip.id;
@@ -2233,7 +2258,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               </div>
 
               {/* Track A1: Audio */}
-              <div className="relative h-9">
+              <div style={{ height: `${trackHeight}px` }} className="relative">
                 {a1Clips.map((aud) => {
                   const media = mediaById.get(aud.mediaId);
                   const isSel = selected?.track === 'a1' && selected.id === aud.id;

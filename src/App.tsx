@@ -18,6 +18,19 @@ import { JobsQueueView } from './components/JobsQueueView';
 import { CapabilitiesExplorer } from './components/CapabilitiesExplorer';
 import { PremiereStudioView } from './components/PremiereStudioView';
 
+const APP_STATE_STORAGE_KEY = 'framepro-app-state-v1';
+
+function readAppState<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(APP_STATE_STORAGE_KEY);
+    if (!raw) return fallback;
+    const state = JSON.parse(raw) as Record<string, unknown>;
+    return (state[key] as T) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 const DEFAULT_QUALITY: QualityConfig = {
   targetFormat: 'mp4',
   videoMode: 'crf',
@@ -36,7 +49,7 @@ const DEFAULT_QUALITY: QualityConfig = {
 };
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<StudioTab>('studio');
+  const [activeTab, setActiveTab] = useState<StudioTab>(() => readAppState('activeTab', 'studio' as StudioTab));
   const [mediaList, setMediaList] = useState<MediaItem[]>([]);
   const [selectedMediaId, setSelectedMediaId] = useState<string | null>(null);
   const [filmstripFrames, setFilmstripFrames] = useState<string[]>([]);
@@ -64,6 +77,14 @@ export default function App() {
   const mediaElementRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
   const globalFileInputRef = useRef<HTMLInputElement | null>(null);
   const prevCompletedIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(APP_STATE_STORAGE_KEY, JSON.stringify({ activeTab }));
+    } catch (error) {
+      console.warn('Could not save FramePro app state:', error);
+    }
+  }, [activeTab]);
 
   const selectedMedia = useMemo(
     () => mediaList.find((m) => m.id === selectedMediaId) || null,

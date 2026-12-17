@@ -22,7 +22,8 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo [1/3] Checking GitHub updates...
+:UPDATE_AGAIN
+ echo [1/3] Checking GitHub updates...
 git fetch origin
 if errorlevel 1 (
   echo Could not contact GitHub.
@@ -64,7 +65,6 @@ if "%NEED_INSTALL%"=="1" (
   echo [2/3] Dependencies unchanged. Skipping installation.
 )
 
-:UPDATE_AGAIN
 echo.
 echo [3/3] Update complete.
 echo.

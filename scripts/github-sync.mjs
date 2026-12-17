@@ -1,11 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync, unlinkSync, appendFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BRANCH = 'main';
-const INTERVAL_MS = 20000;
+const INTERVAL_MS = 5000;
 const EXCLUDED = [
   /^\.git(?:\/|$)/i,
   /^node_modules(?:\/|$)/i,
@@ -29,7 +29,9 @@ function git(args, options = {}) {
 }
 
 function log(message) {
-  console.log(`[GitHub Sync] ${message}`);
+  const line = `[${new Date().toLocaleString('en-GB')}] [GitHub Sync] ${message}`;
+  console.log(line);
+  try { appendFileSync(path.join(ROOT, '.github-sync.log'), `${line}\r\n`, 'utf8'); } catch {}
 }
 
 function safePath(relativePath) {
@@ -119,7 +121,8 @@ try {
   const root = git(['rev-parse', '--show-toplevel']).trim();
   if (path.resolve(root) !== ROOT) throw new Error('المجلد الحالي ليس جذر مستودع Git.');
   git(['remote', 'get-url', 'origin']);
-  log(`المراقبة تعمل على origin/${BRANCH} كل ${INTERVAL_MS / 1000} ثانية.`);
+  log(`المراقبة تعمل على origin/${BRANCH} كل ${INTERVAL_MS / 1000} ثوانٍ.`);
+  log(`ملف سجل التشغيل: ${path.join(ROOT, '.github-sync.log')}`);
 } catch (error) {
   log(`تعذر البدء: ${error.message}`);
   log('تأكد أن Git مثبت وأن هذا المجلد نسخة مستنسخة من المستودع وبها remote باسم origin.');

@@ -1418,10 +1418,14 @@ async function startServer() {
       res.status(404).json({ error: 'المهمة غير موجودة.' });
       return;
     }
-    if (proc) {
+    if (job.status === 'running') {
       job.status = 'cancelled';
-      proc.kill('SIGTERM');
-      activeProcesses.delete(req.params.id);
+      if (proc) {
+        proc.kill('SIGTERM');
+        activeProcesses.delete(req.params.id);
+      }
+      // When FFmpeg has exited but FFprobe is still validating the output,
+      // the finalizer will see this status and discard the unfinished result.
     }
     res.json({ job });
   });

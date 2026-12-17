@@ -204,10 +204,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     const nextScale = Math.max(8, Math.min(4000, Math.round(oldScale * (direction > 0 ? 1.18 : 1 / 1.18))));
     if (nextScale === oldScale) return;
 
-    // Preserve the exact time currently shown at the center of the timeline viewport.
+    // Keep the playhead's exact time centered while zooming.
     const centerX = wrap.clientWidth / 2;
-    const anchorTime = (wrap.scrollLeft + centerX) / oldScale;
-    const desiredScrollLeft = anchorTime * nextScale - centerX;
+    const desiredScrollLeft = playheadSec * nextScale - centerX;
     setPxPerSec(nextScale);
 
     requestAnimationFrame(() => requestAnimationFrame(() => {

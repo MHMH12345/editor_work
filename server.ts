@@ -195,6 +195,9 @@ async function probeMedia(
       channels?: number;
       channel_layout?: string;
       pix_fmt?: string;
+      duration?: string;
+      duration_ts?: string | number;
+      time_base?: string;
       tags?: { language?: string };
     }>;
   };
@@ -239,7 +242,25 @@ async function probeMedia(
   const hasVideo = kind === 'video' || kind === 'gif';
   const hasAudio = Boolean(audioStream) && kind !== 'image' && kind !== 'gif';
 
-  let durationSec = Number(parsed.format?.duration || 0) || 0;
+  const formatDurationSec = Number(parsed.format?.duration || 0);
+  const streamDurationSec = Math.max(0, ...(parsed.streams || []).map((stream) => {
+    const directDuration = Number(stream.duration || 0);
+    if (Number.isFinite(directDuration) && directDuration > 0) return directDuration;
+
+    const ticks = Number(stream.duration_ts);
+    const [timeBaseNumerator, timeBaseDenominator] = (stream.time_base || '').split('/').map(Number);
+    if (
+      Number.isFinite(ticks) && ticks > 0
+      && Number.isFinite(timeBaseNumerator) && timeBaseNumerator > 0
+      && Number.isFinite(timeBaseDenominator) && timeBaseDenominator > 0
+    ) {
+      return (ticks * timeBaseNumerator) / timeBaseDenominator;
+    }
+    return 0;
+  }));
+  let durationSec = Number.isFinite(formatDurationSec) && formatDurationSec > 0
+    ? formatDurationSec
+    : streamDurationSec;
   if (kind === 'image') durationSec = 5;
   if (kind === 'gif' && durationSec <= 0) durationSec = 3;
   const bitrate = Number(parsed.format?.bit_rate || 0) || 0;

@@ -704,6 +704,43 @@ function removePartialOutput(filePath: string): void {
   }
 }
 
+async function finalizeOutputJob(
+  job: ConversionJob,
+  jobId: string,
+  outputPath: string,
+  outputFilename: string
+): Promise<void> {
+  try {
+    const outStat = fs.statSync(outputPath);
+    if (!outStat.isFile() || outStat.size <= 0) {
+      throw new Error('ملف التصدير فارغ أو غير صالح.');
+    }
+
+    const outMediaId = `out-${jobId}`;
+    const outItem = await probeMedia(outputPath, outMediaId, outputFilename, false);
+    if (job.status === 'cancelled') {
+      removePartialOutput(outputPath);
+      return;
+    }
+
+    // Publish the media item before reporting completion. The client refreshes
+    // its library as soon as it sees a completed job.
+    mediaStore.set(outMediaId, { item: outItem, filePath: outputPath });
+    job.outputSizeBytes = outStat.size;
+    job.completedAt = new Date().toISOString();
+    job.progress = 100;
+    job.status = 'completed';
+  } catch (err) {
+    if (job.status === 'cancelled') {
+      removePartialOutput(outputPath);
+      return;
+    }
+    removePartialOutput(outputPath);
+    job.status = 'failed';
+    job.errorMessage = `تعذر التحقق من الملف الناتج: ${(err as Error).message}`;
+  }
+}
+
 async function restoreUploadedMedia() {
   const files = fs.readdirSync(UPLOADS_DIR).filter((name) => !name.endsWith('.json'));
   for (const filename of files) {
@@ -1034,18 +1071,7 @@ async function startServer() {
       }
 
       if (code === 0 && fs.existsSync(outputPath) && fs.statSync(outputPath).size > 0) {
-        const outStat = fs.statSync(outputPath);
-        job.status = 'completed';
-        job.progress = 100;
-        job.outputSizeBytes = outStat.size;
-        job.completedAt = new Date().toISOString();
-
-        const outMediaId = `out-${jobId}`;
-        probeMedia(outputPath, outMediaId, outputFilename, false)
-          .then((outItem) => {
-            mediaStore.set(outMediaId, { item: outItem, filePath: outputPath });
-          })
-          .catch(() => {});
+        void finalizeOutputJob(job, jobId, outputPath, outputFilename);
       } else {
         removePartialOutput(outputPath);
         job.status = 'failed';
@@ -1207,18 +1233,7 @@ async function startServer() {
       }
 
       if (code === 0 && fs.existsSync(outputPath) && fs.statSync(outputPath).size > 0) {
-        const outStat = fs.statSync(outputPath);
-        job.status = 'completed';
-        job.progress = 100;
-        job.outputSizeBytes = outStat.size;
-        job.completedAt = new Date().toISOString();
-
-        const outMediaId = `out-${jobId}`;
-        probeMedia(outputPath, outMediaId, outputFilename, false)
-          .then((outItem) => {
-            mediaStore.set(outMediaId, { item: outItem, filePath: outputPath });
-          })
-          .catch(() => {});
+        void finalizeOutputJob(job, jobId, outputPath, outputFilename);
       } else {
         removePartialOutput(outputPath);
         job.status = 'failed';
@@ -1384,18 +1399,7 @@ async function startServer() {
       }
 
       if (code === 0 && fs.existsSync(outputPath) && fs.statSync(outputPath).size > 0) {
-        const outStat = fs.statSync(outputPath);
-        job.status = 'completed';
-        job.progress = 100;
-        job.outputSizeBytes = outStat.size;
-        job.completedAt = new Date().toISOString();
-
-        const outMediaId = `out-${jobId}`;
-        probeMedia(outputPath, outMediaId, outputFilename, false)
-          .then((outItem) => {
-            mediaStore.set(outMediaId, { item: outItem, filePath: outputPath });
-          })
-          .catch(() => {});
+        void finalizeOutputJob(job, jobId, outputPath, outputFilename);
       } else {
         removePartialOutput(outputPath);
         job.status = 'failed';

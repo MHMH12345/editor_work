@@ -1140,7 +1140,7 @@ async function startServer() {
       return;
     }
 
-    const clampedTrim = clampTrimRange(trim.startSec, trim.endSec, entry.item.durationSec);
+    const clampedTrim = clampTrimRange(trim.startSec, trim.endSec, entry.item.durationSec, 0.05);
     const safeTrim: TrimConfig = {
       ...trim,
       startSec: clampedTrim.startSec,

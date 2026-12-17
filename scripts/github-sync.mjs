@@ -120,7 +120,7 @@ function syncOnce() {
   }
 
   const raw = git(['diff', '--name-status', '-z', '--no-renames', base, head]);
-  const fields = raw.split('\\0').filter(Boolean);
+  const fields = raw.split('\0').filter(Boolean);
   for (let i = 0; i < fields.length;) {
     const status = fields[i++];
     const relativePath = fields[i++];

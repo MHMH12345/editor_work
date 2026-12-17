@@ -22,6 +22,7 @@ import type {
   ComposeAudioClip,
   ComposeOverlayClip,
   ComposeRequestPayload,
+  ComposeResolution,
   ComposeTextClip,
   ComposeVisualClip,
   EncodingSpeedPreset,
@@ -171,7 +172,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
 
   // Export settings
   const [targetFormat, setTargetFormat] = useState('mp4');
-  const [resolution, setResolution] = useState<'1080p' | '720p' | 'vertical_1080'>('720p');
+  const [resolution, setResolution] = useState<ComposeResolution>('720p');
   const [crf, setCrf] = useState(20);
   const [preset, setPreset] = useState<EncodingSpeedPreset>('veryfast');
 
@@ -483,6 +484,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
           yPct: 50,
           wPct: 22,
           motion: item.kind === 'gif' ? 'float' : 'static',
+          opacity: 1,
+          rotationDeg: 0,
+          playbackRate: 1,
         };
         setV2Overlays((prev) => [...prev, clip]);
         setSelected({ track: 'v2', id: uid });
@@ -808,7 +812,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               className={`relative bg-black border border-[#273145] rounded-lg overflow-hidden shadow-xl select-none ${
                 resolution === 'vertical_1080'
                   ? 'h-full max-h-[340px] aspect-[9/16]'
-                  : 'w-full max-w-[640px] aspect-video'
+                  : resolution === 'square_1080'
+                    ? 'h-full max-h-[520px] aspect-square'
+                    : 'w-full max-w-[640px] aspect-video'
               }`}
             >
               {/* Layer V1: Video or Image */}
@@ -867,7 +873,8 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                       left: `${ov.xPct}%`,
                       top: `${ov.yPct}%`,
                       width: `${ov.wPct}%`,
-                      transform: `translate(calc(-50% + ${dxPx}px), calc(-50% + ${dyPx}px))`,
+                      transform: `translate(calc(-50% + ${dxPx}px), calc(-50% + ${dyPx}px)) rotate(${ov.rotationDeg ?? 0}deg)`,
+                      opacity: ov.opacity ?? 1,
                     }}
                     className={`absolute cursor-move rounded transition-shadow ${
                       isSel ? 'ring-2 ring-sky-400 shadow-lg' : 'hover:ring-1 hover:ring-sky-300/60'
@@ -1197,6 +1204,28 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                   />
                 </div>
 
+                <div className="space-y-1">
+                  <div className="flex justify-between"><span className="text-slate-300">الشفافية</span><span className="font-mono-tabular text-sky-400">{Math.round((selectedV2.opacity ?? 1) * 100)}%</span></div>
+                  <input type="range" dir="ltr" min={0} max={100} value={Math.round((selectedV2.opacity ?? 1) * 100)}
+                    onChange={(e) => setV2Overlays((p) => p.map((ov) => ov.id === selectedV2.id ? { ...ov, opacity: Number(e.target.value) / 100 } : ov))}
+                    className="studio-range w-full" />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-400">الدوران (درجة)</span>
+                    <input type="number" dir="ltr" min={-360} max={360} step={1} value={selectedV2.rotationDeg ?? 0}
+                      onChange={(e) => setV2Overlays((p) => p.map((ov) => ov.id === selectedV2.id ? { ...ov, rotationDeg: Math.max(-360, Math.min(360, Number(e.target.value) || 0)) } : ov))}
+                      className="w-full bg-[#121722] border border-[#232B3A] rounded px-2 py-1 font-mono-tabular text-slate-100" />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-400">سرعة GIF</span>
+                    <select dir="rtl" value={selectedV2.playbackRate ?? 1}
+                      onChange={(e) => setV2Overlays((p) => p.map((ov) => ov.id === selectedV2.id ? { ...ov, playbackRate: Number(e.target.value) } : ov))}
+                      className="w-full bg-[#121722] border border-[#232B3A] rounded px-2 py-1 text-slate-100">
+                      <option value={0.25}>ربع السرعة</option><option value={0.5}>نصف السرعة</option><option value={1}>طبيعي</option><option value={1.5}>1.5×</option><option value={2}>ضعف السرعة</option><option value={3}>3×</option><option value={4}>4×</option>
+                    </select>
+                  </label>
+                </div>
                 <label className="block space-y-1">
                   <span className="text-slate-300">حركة العنصر</span>
                   <select
@@ -1407,13 +1436,15 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                     dir="rtl"
                     value={resolution}
                     onChange={(e) =>
-                      setResolution(e.target.value as '1080p' | '720p' | 'vertical_1080')
+                      setResolution(e.target.value as ComposeResolution)
                     }
                     className="w-full bg-[#121722] border border-[#232B3A] rounded px-2 py-1.5 text-slate-100 text-start"
                   >
                     <option value="720p">HD 720p (16:9)</option>
                     <option value="1080p">Full HD 1080p</option>
                     <option value="vertical_1080">عمودي 9:16 (ريلز)</option>
+                    <option value="square_1080">مربع 1:1 (1080×1080)</option>
+                    <option value="2160p">4K UHD (3840×2160)</option>
                   </select>
                 </label>
 

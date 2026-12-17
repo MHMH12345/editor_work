@@ -278,6 +278,16 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     return map;
   }, [mediaList]);
 
+  // Remove persisted timeline clips whose source media was deleted from the project.
+  // This prevents hidden audio players from repeatedly requesting deleted media IDs.
+  useEffect(() => {
+    if (mediaList.length === 0) return;
+    const validIds = new Set(mediaList.map((item) => item.id));
+    setV1Clips((prev) => prev.filter((clip) => validIds.has(clip.mediaId)));
+    setV2Overlays((prev) => prev.filter((clip) => validIds.has(clip.mediaId)));
+    setA1Clips((prev) => prev.filter((clip) => validIds.has(clip.mediaId)));
+  }, [mediaList]);
+
   const totalDurationSec = useMemo(
     () =>
       Math.max(

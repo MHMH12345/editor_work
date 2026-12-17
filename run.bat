@@ -8,15 +8,24 @@ echo          FramePro Studio
 echo ========================================
 echo.
 
-if not exist "node_modules" (
-  echo Dependencies are missing. Installing once...
+if not exist "node_modules\tsx\dist\cli.mjs" (
+  echo Required development tools are missing.
+  echo Installing project dependencies...
   call npm ci
   if errorlevel 1 (
     echo.
-    echo Dependency installation failed.
+    echo Dependency installation failed. Check your internet connection and npm output.
     pause
     exit /b 1
   )
+)
+
+if not exist "node_modules\tsx\dist\cli.mjs" (
+  echo.
+  echo tsx is still missing after installation.
+  echo Please send the npm installation error shown above.
+  pause
+  exit /b 1
 )
 
 echo Starting FramePro Studio...

@@ -893,19 +893,28 @@ async function startServer() {
     }
   });
 
-  app.delete('/api/media/:id', (req, res) => {
+  app.delete('/api/media/:id', async (req, res) => {
     const entry = mediaStore.get(req.params.id);
     if (!entry) {
       res.status(404).json({ error: 'الملف غير موجود.' });
       return;
     }
-    mediaStore.delete(req.params.id);
-    cleanupMediaArtifacts(req.params.id);
-    if (!entry.item.isSample && fs.existsSync(entry.filePath)) {
-      fs.unlink(entry.filePath, () => {});
-      fs.unlink(path.join(UPLOADS_DIR, `${entry.item.id}.json`), () => {});
+
+    try {
+      const pendingPreview = previewBuildPromises.get(req.params.id);
+      if (pendingPreview) await pendingPreview.catch(() => {});
+
+      if (!entry.item.isSample) {
+        await fs.promises.rm(entry.filePath, { force: true });
+        await fs.promises.rm(path.join(UPLOADS_DIR, `${entry.item.id}.json`), { force: true });
+      }
+
+      mediaStore.delete(req.params.id);
+      cleanupMediaArtifacts(req.params.id);
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({ error: `تعذر حذف الملف من القرص: ${(err as Error).message}` });
     }
-    res.json({ ok: true });
   });
 
   app.get('/api/media/:id/stream', async (req, res) => {

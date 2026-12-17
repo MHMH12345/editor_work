@@ -1565,7 +1565,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                     const file = e.target.files?.[0];
                     if (!file) return;
                     const content = await file.text();
-                    setScriptText(content.replace(/^\\uFEFF/, ''));
+                    setScriptText(content.replace(/^\uFEFF/, ''));
                     e.target.value = '';
                   }}
                 />

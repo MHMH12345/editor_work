@@ -518,19 +518,22 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   // Add helpers
   const addAssetToTimeline = useCallback(
     (item: MediaItem, forceOverlay = false) => {
-      const uid = `${item.id}-${Date.now().toString(36)}`;
+      const uid = `${item.id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
       if (item.kind === 'audio') {
-        const lastEnd = a1Clips.reduce((m, c) => Math.max(m, c.startSec + c.durationSec), 0);
-        const clip: ComposeAudioClip = {
-          id: uid,
-          mediaId: item.id,
-          startSec: Number(lastEnd.toFixed(2)),
-          durationSec: Math.max(1, item.durationSec || 5),
-          sourceOffsetSec: 0,
-          volume: 1,
-        };
-        setA1Clips((prev) => [...prev, clip]);
-        setSelected({ track: 'a1', id: uid });
+        const clipId = uid;
+        setA1Clips((prev) => {
+          const lastEnd = prev.reduce((m, c) => Math.max(m, c.startSec + c.durationSec), 0);
+          const clip: ComposeAudioClip = {
+            id: clipId,
+            mediaId: item.id,
+            startSec: Number(lastEnd.toFixed(2)),
+            durationSec: Math.max(1, item.durationSec || 5),
+            sourceOffsetSec: 0,
+            volume: 1,
+          };
+          return [...prev, clip];
+        });
+        setSelected({ track: 'a1', id: clipId });
         return;
       }
 

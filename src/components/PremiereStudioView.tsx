@@ -59,8 +59,10 @@ type DragTimelineTarget = {
   id: string;
   mode: 'move' | 'resize' | 'trim-start' | 'playhead';
   startClientX: number;
+  startClientY?: number;
   origStartSec: number;
   origDurationSec: number;
+  origLane?: number;
 };
 
 function computePreviewMotionOffset(
@@ -1943,7 +1945,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             <span className="font-mono-tabular text-[11px] text-amber-400 w-16 text-center">
               {pxPerSec >= 1000 ? `${(1000 / pxPerSec).toFixed(2)} ms/px` : `${Math.round(pxPerSec)} px/s`}
             </span>
-            <button type="button" onClick={fitTimelineToView} title="إظهار مدة المشروع كاملة" className="px-2 py-1 rounded bg-[#141A26] hover:bg-[#1E2738] border border-[#232B3A] text-[10px] text-emerald-300">ملاءمة الكل</button>
+            <button type="button" onClick={fitTimelineToView} title="إظهار المشروع كاملًا (Shift+4)" className="px-2 py-1 rounded bg-[#141A26] hover:bg-[#1E2738] border border-[#232B3A] text-[10px] text-emerald-300">ملاءمة الكل</button>
             <button
               type="button"
               onClick={() => zoomTimeline(1)}
@@ -1988,7 +1990,32 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             dir="ltr"
             data-testid="premiere-timeline-scroll"
             onScroll={(e) => { savedTimelineScrollLeft.current = e.currentTarget.scrollLeft; }}
-            className={`flex-1 overflow-x-auto select-none bg-[#080B10] relative ${isTimelineFileOver ? 'ring-2 ring-inset ring-amber-400/80' : ''}`}
+            onWheel={(e) => {
+              if (e.ctrlKey) {
+                e.preventDefault();
+                const wrap = e.currentTarget;
+                const rect = wrap.getBoundingClientRect();
+                const pointerX = e.clientX - rect.left + wrap.scrollLeft;
+                const anchorSec = pointerX / pxPerSec;
+                const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+                const nextScale = Math.max(8, Math.min(4000, pxPerSec * factor));
+                setPxPerSec(nextScale);
+                requestAnimationFrame(() => { wrap.scrollLeft = Math.max(0, anchorSec * nextScale - (e.clientX - rect.left)); });
+              } else if (e.shiftKey) {
+                e.preventDefault();
+                e.currentTarget.scrollLeft += e.deltaY;
+              }
+            }}
+            onMouseDown={(e) => {
+              if (e.button !== 1) return;
+              e.preventDefault();
+              const wrap = e.currentTarget;
+              const startX = e.clientX, startY = e.clientY, left = wrap.scrollLeft, top = wrap.scrollTop;
+              const move = (ev: MouseEvent) => { wrap.scrollLeft = left - (ev.clientX - startX); wrap.scrollTop = top - (ev.clientY - startY); };
+              const up = () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); };
+              window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+            }}
+            className={`flex-1 overflow-auto select-none bg-[#080B10] relative ${isTimelineFileOver ? 'ring-2 ring-inset ring-amber-400/80' : ''}`}
             onDragEnter={(e) => {
               if (e.dataTransfer?.types?.includes('Files')) {
                 e.preventDefault();

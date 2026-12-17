@@ -518,7 +518,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     const accepted = Array.from(files).filter((file) => {
       const name = file.name.toLowerCase();
       return file.type.startsWith('audio/') || file.type.startsWith('video/') ||
-        file.type.startsWith('image/') || /\\.(gif|mkv|avi|mov|webm|mp3|wav|flac|m4a|aac|ogg|mp4|m4v|jpg|jpeg|png|webp)$/i.test(name);
+        file.type.startsWith('image/') || /\.(gif|mkv|avi|mov|webm|mp3|wav|flac|m4a|aac|ogg|mp4|m4v|jpg|jpeg|png|webp)$/i.test(name);
     });
     if (!accepted.length) return;
     setPendingDroppedFiles((prev) => [...prev, ...accepted.map((f) => f.name)]);

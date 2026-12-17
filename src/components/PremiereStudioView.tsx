@@ -544,7 +544,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
 
   // Drag a rectangle on empty timeline space to select clips across all tracks.
   useEffect(() => {
-    if (!marquee) return;
+    if (!marqueeRef.current) return;
 
     const onMove = (event: PointerEvent) => {
       const current = marqueeRef.current;
@@ -1018,6 +1018,67 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       setSelected(null);
       setSelectedIds([]);
     }
+  };
+
+  const startTimelineClipDrag = (
+    track: 'v1' | 'v2' | 't1' | 'a1',
+    id: string,
+    startSec: number,
+    durationSec: number,
+    event: React.PointerEvent<HTMLDivElement>
+  ) => {
+    event.stopPropagation();
+
+    if (event.altKey) {
+      // Alt-drag duplicates the selected group, then moves only the copies.
+      const allClips = [...v1Clips, ...v2Overlays, ...textClips, ...a1Clips];
+      const existingIds = new Set(allClips.map((clip) => clip.id));
+      const sourceIds = (selectedIds.includes(id) ? selectedIds : [id])
+        .filter((clipId) => existingIds.has(clipId));
+      if (!sourceIds.includes(id)) sourceIds.push(id);
+
+      const idMap = new Map(sourceIds.map((clipId) => [
+        clipId,
+        `${clipId}-copy-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+      ]));
+      const copyGroup = <T extends { id: string }>(list: T[]): T[] =>
+        list.flatMap((clip) => {
+          const newId = idMap.get(clip.id);
+          return newId ? [clip, { ...clip, id: newId }] : [clip];
+        });
+
+      setV1Clips(copyGroup);
+      setV2Overlays(copyGroup);
+      setTextClips(copyGroup);
+      setA1Clips(copyGroup);
+
+      const copiedId = idMap.get(id) || id;
+      const copiedGroupIds = Array.from(idMap.values());
+      setSelected({ track, id: copiedId });
+      setSelectedIds(copiedGroupIds);
+      setTimelineDrag({
+        track,
+        id: copiedId,
+        mode: 'move',
+        startClientX: event.clientX,
+        origStartSec: startSec,
+        origDurationSec: durationSec,
+        groupIds: copiedGroupIds,
+      });
+      return;
+    }
+
+    setSelected({ track, id });
+    const groupIds = updateDragSelection(id, event.ctrlKey || event.metaKey || event.shiftKey);
+    setTimelineDrag({
+      track,
+      id,
+      mode: 'move',
+      startClientX: event.clientX,
+      origStartSec: startSec,
+      origDurationSec: durationSec,
+      groupIds,
+    });
   };
 
   const deleteSelectedClips = () => {
@@ -2110,7 +2171,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
           <div className="flex items-center gap-3">
             <span className="font-semibold text-slate-200">الشريط الزمني متعدد المسارات</span>
             <span className="text-[11px] text-slate-400 hidden sm:inline">
-              عجلة الماوس للتمرير · Shift + عجلة للتحرك يمين/شمال · Ctrl + عجلة للتكبير فقط · S لقص المقطع تحت المؤشر
+              عجلة الماوس للتمرير · Shift + عجلة للتحرك يمين/شمال · Ctrl + عجلة للتكبير حول المؤشر · Alt + سحب لنسخ · S لقص المقطع
             </span>
           </div>
 
@@ -2337,20 +2398,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                       data-timeline-clip="true"
                       data-clip-id={txt.id}
                       data-clip-track="t1"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        setSelected({ track: 't1', id: txt.id });
-                        const groupIds = updateDragSelection(txt.id, e.ctrlKey || e.metaKey || e.shiftKey);
-                        setTimelineDrag({
-                          track: 't1',
-                          id: txt.id,
-                          mode: 'move',
-                          startClientX: e.clientX,
-                          origStartSec: txt.startSec,
-                          origDurationSec: txt.durationSec,
-                          groupIds,
-                        });
-                      }}
+                      onPointerDown={(e) => startTimelineClipDrag('t1', txt.id, txt.startSec, txt.durationSec, e)}
                       style={{
                         left: `${txt.startSec * pxPerSec}px`,
                         width: `${Math.max(24, txt.durationSec * pxPerSec)}px`,
@@ -2396,20 +2444,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                       data-timeline-clip="true"
                       data-clip-id={ov.id}
                       data-clip-track="v2"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        setSelected({ track: 'v2', id: ov.id });
-                        const groupIds = updateDragSelection(ov.id, e.ctrlKey || e.metaKey || e.shiftKey);
-                        setTimelineDrag({
-                          track: 'v2',
-                          id: ov.id,
-                          mode: 'move',
-                          startClientX: e.clientX,
-                          origStartSec: ov.startSec,
-                          origDurationSec: ov.durationSec,
-                          groupIds,
-                        });
-                      }}
+                      onPointerDown={(e) => startTimelineClipDrag('v2', ov.id, ov.startSec, ov.durationSec, e)}
                       style={{
                         left: `${ov.startSec * pxPerSec}px`,
                         width: `${Math.max(24, ov.durationSec * pxPerSec)}px`,
@@ -2449,20 +2484,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                       data-timeline-clip="true"
                       data-clip-id={clip.id}
                       data-clip-track="v1"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        setSelected({ track: 'v1', id: clip.id });
-                        const groupIds = updateDragSelection(clip.id, e.ctrlKey || e.metaKey || e.shiftKey);
-                        setTimelineDrag({
-                          track: 'v1',
-                          id: clip.id,
-                          mode: 'move',
-                          startClientX: e.clientX,
-                          origStartSec: clip.startSec,
-                          origDurationSec: clip.durationSec,
-                          groupIds,
-                        });
-                      }}
+                      onPointerDown={(e) => startTimelineClipDrag('v1', clip.id, clip.startSec, clip.durationSec, e)}
                       style={{
                         left: `${clip.startSec * pxPerSec}px`,
                         width: `${Math.max(24, clip.durationSec * pxPerSec)}px`,
@@ -2506,20 +2528,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                       data-timeline-clip="true"
                       data-clip-id={aud.id}
                       data-clip-track="a1"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        setSelected({ track: 'a1', id: aud.id });
-                        const groupIds = updateDragSelection(aud.id, e.ctrlKey || e.metaKey || e.shiftKey);
-                        setTimelineDrag({
-                          track: 'a1',
-                          id: aud.id,
-                          mode: 'move',
-                          startClientX: e.clientX,
-                          origStartSec: aud.startSec,
-                          origDurationSec: aud.durationSec,
-                          groupIds,
-                        });
-                      }}
+                      onPointerDown={(e) => startTimelineClipDrag('a1', aud.id, aud.startSec, aud.durationSec, e)}
                       style={{
                         left: `${aud.startSec * pxPerSec}px`,
                         width: `${Math.max(24, aud.durationSec * pxPerSec)}px`,

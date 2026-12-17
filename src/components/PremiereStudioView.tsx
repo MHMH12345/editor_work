@@ -336,27 +336,24 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     const wrap = timelineScrollRef.current;
     if (!wrap) return;
     const handleWheel = (e: WheelEvent) => {
-      // Ctrl/Cmd + wheel: zoom around the pointer, with fine-grained millisecond scale.
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        const rect = wrap.getBoundingClientRect();
-        const pointerX = e.clientX - rect.left;
-        const anchorSec = (wrap.scrollLeft + pointerX) / pxPerSec;
-        const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-        const nextScale = Math.max(8, Math.min(4000, Math.round(pxPerSec * factor)));
-        setPxPerSec(nextScale);
-        requestAnimationFrame(() => { wrap.scrollLeft = Math.max(0, anchorSec * nextScale - pointerX); });
-        return;
-      }
-      // Shift + wheel: horizontal navigation (left/right) without changing zoom.
+      // Shift + wheel: horizontal navigation without changing zoom.
       if (e.shiftKey) {
         e.preventDefault();
         wrap.scrollLeft += e.deltaY || e.deltaX;
         return;
       }
+      // Mouse wheel directly over the timeline: zoom around the pointer.
       if (Math.abs(e.deltaY) < 1) return;
       e.preventDefault();
-      wrap.scrollLeft += e.deltaY;
+      const rect = wrap.getBoundingClientRect();
+      const pointerX = e.clientX - rect.left;
+      const anchorSec = (wrap.scrollLeft + pointerX) / pxPerSec;
+      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+      const nextScale = Math.max(8, Math.min(4000, Math.round(pxPerSec * factor)));
+      setPxPerSec(nextScale);
+      requestAnimationFrame(() => {
+        wrap.scrollLeft = Math.max(0, anchorSec * nextScale - pointerX);
+      });
     };
     wrap.addEventListener('wheel', handleWheel, { passive: false });
     return () => wrap.removeEventListener('wheel', handleWheel);
@@ -983,7 +980,33 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setIsPlaying((p) => !p)}
+                onClick={() => {
+                  if (isPlaying) {
+                    v1VideoRef.current?.pause();
+                    audioRefsMap.current.forEach((el) => el.pause());
+                    setIsPlaying(false);
+                    return;
+                  }
+                  if (playheadSec >= totalDurationSec - 0.01) setPlayheadSec(0);
+                  const startAt = playheadSec >= totalDurationSec - 0.01 ? 0 : playheadSec;
+                  const videoClip = v1Clips.find((c) => startAt >= c.startSec && startAt < c.startSec + c.durationSec);
+                  if (videoClip) {
+                    const video = v1VideoRef.current;
+                    if (video) {
+                      video.currentTime = Math.max(0, startAt - videoClip.startSec + videoClip.sourceOffsetSec);
+                      void video.play().catch(() => {});
+                    }
+                  }
+                  a1Clips.forEach((clip) => {
+                    if (startAt < clip.startSec || startAt >= clip.startSec + clip.durationSec) return;
+                    const audio = audioRefsMap.current.get(clip.id);
+                    if (!audio) return;
+                    audio.currentTime = Math.max(0, startAt - clip.startSec + clip.sourceOffsetSec);
+                    audio.volume = Math.max(0, Math.min(1, clip.volume));
+                    void audio.play().catch(() => {});
+                  });
+                  setIsPlaying(true);
+                }}
                 aria-label={isPlaying ? 'إيقاف مؤقت' : 'تشغيل المونتاج'}
                 className="w-8 h-8 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0E14] flex items-center justify-center cursor-pointer"
               >

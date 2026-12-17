@@ -344,7 +344,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       const target = event.target as HTMLElement | null;
       const typing = !!target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
       if (typing) return;
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a' && target?.closest('[data-timeline-area="true"]')) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a' && target?.closest('[data-testid="premiere-timeline-scroll"]')) {
         event.preventDefault();
         setSelectedIds([...v1Clips, ...v2Overlays, ...textClips, ...a1Clips].map((clip) => clip.id)); return;
       }
@@ -1075,6 +1075,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     event: React.PointerEvent<HTMLDivElement>
   ) => {
     event.stopPropagation();
+    timelineScrollRef.current?.focus({ preventScroll: true });
 
     if (event.altKey) {
       // Alt-drag duplicates the selected group, then moves only the copies.
@@ -2305,6 +2306,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             ref={timelineScrollRef}
             dir="ltr"
             data-testid="premiere-timeline-scroll"
+            tabIndex={0}
             onScroll={(e) => {
               const scrollLeft = e.currentTarget.scrollLeft;
               savedTimelineScrollLeft.current = scrollLeft;
@@ -2377,6 +2379,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                 className="relative"
                 onPointerDown={(event) => {
                   if (event.button !== 0) return;
+                  timelineScrollRef.current?.focus({ preventScroll: true });
                   const target = event.target as HTMLElement;
                   if (target.closest('[data-timeline-clip="true"], [data-timeline-ruler="true"]')) return;
                   event.preventDefault();
@@ -2413,6 +2416,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                 data-timeline-ruler="true"
                 onPointerDown={(e) => {
                   e.stopPropagation();
+                  timelineScrollRef.current?.focus({ preventScroll: true });
                   const wrap = timelineScrollRef.current;
                   if (!wrap) return;
                   // Defer click behavior until pointer-up so dragging only scrubs.
@@ -2465,6 +2469,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                       <div
                         onPointerDown={(e) => {
                           e.stopPropagation();
+                          timelineScrollRef.current?.focus({ preventScroll: true });
                           setSelected({ track: 't1', id: txt.id });
                           setSelectedIds([txt.id]);
                           setTimelineDrag({
@@ -2505,6 +2510,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                       <div
                         onPointerDown={(e) => {
                           e.stopPropagation();
+                          timelineScrollRef.current?.focus({ preventScroll: true });
                           setSelected({ track: 'v2', id: ov.id });
                           setSelectedIds([ov.id]);
                           setTimelineDrag({
@@ -2549,6 +2555,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                       <div
                         onPointerDown={(e) => {
                           e.stopPropagation();
+                          timelineScrollRef.current?.focus({ preventScroll: true });
                           setSelected({ track: 'v1', id: clip.id });
                           setSelectedIds([clip.id]);
                           setTimelineDrag({
@@ -2593,6 +2600,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                       <div
                         onPointerDown={(e) => {
                           e.stopPropagation();
+                          timelineScrollRef.current?.focus({ preventScroll: true });
                           setSelected({ track: 'a1', id: aud.id });
                           setSelectedIds([aud.id]);
                           setTimelineDrag({

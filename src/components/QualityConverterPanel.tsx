@@ -252,7 +252,7 @@ export const QualityConverterPanel: React.FC<QualityConverterPanelProps> = ({
                   ))}
                 </optgroup>
                 <optgroup label="صور متحركة">
-                  {POPULAR_FORMATS.filter((f) => f.category === 'image').map((f) => (
+                  {POPULAR_FORMATS.filter((f) => f.category === 'image' && media.kind !== 'audio').map((f) => (
                     <option key={f.id} value={f.id}>
                       {f.label}
                     </option>

@@ -917,7 +917,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
         </aside>
 
         {/* Column 2 (Center): Interactive Program Monitor */}
-        <section dir="rtl" className="flex flex-col bg-[#080B10] min-w-0 min-h-[280px] border-b lg:border-b-0 border-[#232B3A]">
+        <section dir="rtl" className="flex flex-col bg-[#080B10] min-w-0 min-h-[520px] lg:min-h-0 border-b lg:border-b-0 border-[#232B3A]">
           <div className="px-4 py-2 border-b border-[#1A212E] bg-[#0D121A] flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-slate-200 flex items-center gap-1.5">
               <Clapperboard className="w-4 h-4 text-amber-400" />
@@ -938,16 +938,12 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 flex items-center justify-center p-3 overflow-hidden">
+          <div className="flex-1 min-h-[420px] lg:min-h-0 flex items-center justify-center p-2 overflow-hidden">
             <div
               ref={stageRef}
               dir="ltr"
               className={`relative bg-black border border-[#273145] rounded-lg overflow-hidden shadow-xl select-none fullscreen:!w-screen fullscreen:!h-screen fullscreen:!max-w-none fullscreen:!max-h-none fullscreen:!aspect-auto fullscreen:!rounded-none ${
-                resolution === 'vertical_1080'
-                  ? 'h-full max-h-[340px] aspect-[9/16]'
-                  : resolution === 'square_1080'
-                    ? 'h-full max-h-[520px] aspect-square'
-                    : 'w-full max-w-[640px] aspect-video'
+                'w-full h-full min-w-0 min-h-0'
               }`}
             >
               {/* Layer V1: Video or Image */}

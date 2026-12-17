@@ -194,6 +194,28 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   const v1VideoRef = useRef<HTMLVideoElement | null>(null);
   const audioRefsMap = useRef<Map<string, HTMLAudioElement>>(new Map());
+  // One zoom controller shared by the wheel and both zoom buttons.
+  const zoomTimeline = (direction: 1 | -1) => {
+    const wrap = timelineScrollRef.current;
+    if (!wrap) return;
+    const oldScale = pxPerSec;
+    const nextScale = Math.max(8, Math.min(4000, Math.round(oldScale * (direction > 0 ? 1.18 : 1 / 1.18))));
+    if (nextScale === oldScale) return;
+
+    // Preserve the exact time currently shown at the center of the timeline viewport.
+    const centerX = wrap.clientWidth / 2;
+    const anchorTime = (wrap.scrollLeft + centerX) / oldScale;
+    const desiredScrollLeft = anchorTime * nextScale - centerX;
+    setPxPerSec(nextScale);
+
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const currentWrap = timelineScrollRef.current;
+      if (!currentWrap) return;
+      const maxScrollLeft = Math.max(0, currentWrap.scrollWidth - currentWrap.clientWidth);
+      currentWrap.scrollLeft = Math.max(0, Math.min(maxScrollLeft, desiredScrollLeft));
+    }));
+  };
+
   const [stageDrag, setStageDrag] = useState<DragStageTarget | null>(null);
   const [timelineDrag, setTimelineDrag] = useState<DragTimelineTarget | null>(null);
   const [isTimelineFileOver, setIsTimelineFileOver] = useState(false);
@@ -365,31 +387,19 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     }
   }, [a1Clips, playheadSec, isPlaying]);
 
-  // Direct Mouse-Wheel Zoom on Premiere multi-track timeline
+  // Mouse wheel zoom uses the same centered zoom controller as the buttons.
   useEffect(() => {
     const wrap = timelineScrollRef.current;
     if (!wrap) return;
     const handleWheel = (e: WheelEvent) => {
-      // Shift + wheel: horizontal navigation without changing zoom.
       if (e.shiftKey) {
         e.preventDefault();
         wrap.scrollLeft += e.deltaY || e.deltaX;
         return;
       }
-      // Mouse wheel directly over the timeline: zoom around the pointer.
       if (Math.abs(e.deltaY) < 1) return;
       e.preventDefault();
-      // Keep the timeline time-point at the exact center of the visible viewport while zooming.
-      const centerX = wrap.clientWidth / 2;
-      const anchorSec = (wrap.scrollLeft + centerX) / pxPerSec;
-      const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-      const nextScale = Math.max(8, Math.min(4000, Math.round(pxPerSec * factor)));
-      if (nextScale === pxPerSec) return;
-      setPxPerSec(nextScale);
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        const maxScroll = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
-        wrap.scrollLeft = Math.max(0, Math.min(maxScroll, anchorSec * nextScale - centerX));
-      }));
+      zoomTimeline(e.deltaY < 0 ? 1 : -1);
     };
     wrap.addEventListener('wheel', handleWheel, { passive: false });
     return () => wrap.removeEventListener('wheel', handleWheel);
@@ -1623,7 +1633,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
           <div dir="ltr" className="inline-flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setPxPerSec((p) => Math.max(8, Math.round(p / 1.35)))}
+              onClick={() => zoomTimeline(-1)}
               aria-label="تصغير المسار"
               className="p-1 rounded bg-[#141A26] hover:bg-[#1E2738] border border-[#232B3A] text-slate-300 cursor-pointer"
             >
@@ -1634,7 +1644,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             </span>
             <button
               type="button"
-              onClick={() => setPxPerSec((p) => Math.min(4000, Math.round(p * 1.35)))}
+              onClick={() => zoomTimeline(1)}
               aria-label="تكبير المسار"
               className="p-1 rounded bg-[#141A26] hover:bg-[#1E2738] border border-[#232B3A] text-slate-300 cursor-pointer"
             >

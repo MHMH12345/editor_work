@@ -175,6 +175,14 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     { family: 'Cairo', source: 'builtin' },
   ]);
   const [localFontsLoaded, setLocalFontsLoaded] = useState(false);
+  const [scriptText, setScriptText] = useState('');
+  const [scriptDuration, setScriptDuration] = useState(8);
+  const [scriptFont, setScriptFont] = useState('IBM Plex Sans Arabic');
+  const [scriptFontSize, setScriptFontSize] = useState(48);
+  const [scriptColor, setScriptColor] = useState('#FFFFFF');
+  const [scriptBgColor, setScriptBgColor] = useState('#0B0E14');
+  const [scriptBold, setScriptBold] = useState(true);
+  const [scriptHasBg, setScriptHasBg] = useState(false);
 
   // Timeline starts clean. Media is placed only after an explicit user action.
   const [v1Clips, setV1Clips] = useState<ComposeVisualClip[]>(() => readSavedTimeline('v1Clips', []));
@@ -639,6 +647,33 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     };
     setTextClips((prev) => [...prev, newTxt]);
     setSelected({ track: 't1', id: uid });
+  };
+
+  const generateScriptTextClips = () => {
+    const lines = scriptText
+      .split(/\\r?\\n/)
+      .map((line) => line.replace(/^\\s*\\d+\\s*[-.)、:]\\s*/, '').trim())
+      .filter(Boolean);
+    if (!lines.length) return;
+    const duration = Math.max(0.5, Number(scriptDuration) || 8);
+    const start = Number(playheadSec.toFixed(2));
+    const created: ComposeTextClip[] = lines.map((text, index) => ({
+      id: `script-${Date.now().toString(36)}-${index}-${Math.random().toString(36).slice(2, 6)}`,
+      text,
+      fontFamily: scriptFont,
+      fontSize: scriptFontSize,
+      color: scriptColor,
+      bgColor: scriptBgColor,
+      hasBg: scriptHasBg,
+      bold: scriptBold,
+      startSec: Number((start + index * duration).toFixed(2)),
+      durationSec: duration,
+      xPct: 50,
+      yPct: 78,
+    }));
+    setTextClips((prev) => [...prev, ...created]);
+    setSelected({ track: 't1', id: created[0].id });
+    setScriptText('');
   };
 
   const splitSelectedAtPlayhead = () => {
@@ -1119,6 +1154,42 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               )}
             </div>
 
+            {/* Bulk narration script builder */}
+            <div className="space-y-2 rounded-lg border border-amber-500/30 bg-[#101722] p-3">
+              <div className="text-xs font-bold text-amber-300">إنشاء نصوص من سكربت كامل</div>
+              <textarea
+                rows={5}
+                value={scriptText}
+                onChange={(e) => setScriptText(e.target.value)}
+                placeholder={'1- تخيّل أن تقف فوق مئتي ألف طن من الفولاذ وسط المحيط الهادئ.\\n2- محركك العملاق سليم تماماً، وخزاناتك ممتلئة بالوقود حتى الحافة.'}
+                className="w-full resize-y bg-[#090D14] border border-[#2A3548] rounded-md p-2 text-xs text-slate-100"
+              />
+              <label className="block text-[11px] text-slate-400">مدة ظهور كل جملة (ثوانٍ)</label>
+              <input type="number" min={0.5} step={0.5} value={scriptDuration} onChange={(e) => setScriptDuration(Math.max(0.5, Number(e.target.value) || 8))} className="w-full bg-[#090D14] border border-[#2A3548] rounded-md px-2 py-1.5 text-slate-100" />
+              <label className="block text-[11px] text-slate-400">نوع الخط</label>
+              <select value={scriptFont} onChange={(e) => setScriptFont(e.target.value)} className="w-full bg-[#090D14] border border-[#2A3548] rounded-md px-2 py-1.5 text-slate-100">
+                {fonts.map((f) => <option key={f.family} value={f.family}>{f.family}</option>)}
+              </select>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="text-[11px] text-slate-400">حجم الخط
+                  <input type="number" min={18} max={160} value={scriptFontSize} onChange={(e) => setScriptFontSize(Math.max(18, Math.min(160, Number(e.target.value) || 48)))} className="mt-1 w-full bg-[#090D14] border border-[#2A3548] rounded-md px-2 py-1.5 text-slate-100" />
+                </label>
+                <label className="text-[11px] text-slate-400">لون النص
+                  <input type="color" value={scriptColor} onChange={(e) => setScriptColor(e.target.value)} className="mt-1 w-full h-9 bg-[#090D14] rounded-md" />
+                </label>
+                <label className="text-[11px] text-slate-400">لون الخلفية
+                  <input type="color" value={scriptBgColor} onChange={(e) => setScriptBgColor(e.target.value)} disabled={!scriptHasBg} className="mt-1 w-full h-9 bg-[#090D14] rounded-md disabled:opacity-40" />
+                </label>
+                <label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={scriptBold} onChange={(e) => setScriptBold(e.target.checked)} className="accent-amber-500" /> خط عريض</label>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => setScriptHasBg(false)} className={`rounded-md border px-2 py-1.5 text-[11px] ${!scriptHasBg ? 'border-amber-500 bg-amber-500/20 text-amber-200' : 'border-[#344054] text-slate-300'}`}>بدون خلفية</button>
+                <button type="button" onClick={() => setScriptHasBg(true)} className={`rounded-md border px-2 py-1.5 text-[11px] ${scriptHasBg ? 'border-amber-500 bg-amber-500/20 text-amber-200' : 'border-[#344054] text-slate-300'}`}>بخلفية</button>
+                <button type="button" onClick={generateScriptTextClips} disabled={!scriptText.trim()} className="flex-1 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-bold text-[#111827] disabled:opacity-40">إنشاء وتوزيع الجمل على التايم لاين</button>
+              </div>
+              <p className="text-[10px] text-slate-500">كل سطر مرقّم يتحول إلى مقطع مستقل، ويبدأ بعد انتهاء الجملة السابقة مباشرة.</p>
+            </div>
+
             {/* Text Inspector */}
             {selectedT1 && (
               <div className="space-y-3 text-xs">
@@ -1227,21 +1298,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                 </div>
 
                 <div className="flex items-center justify-between bg-[#121722] border border-[#232B3A] rounded-lg px-2.5 py-1.5">
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={selectedT1.hasBg}
-                      onChange={(e) =>
-                        setTextClips((p) =>
-                          p.map((t) =>
-                            t.id === selectedT1.id ? { ...t, hasBg: e.target.checked } : t
-                          )
-                        )
-                      }
-                      className="accent-amber-500"
-                    />
-                    <span className="text-slate-300">خلفية للنص</span>
-                  </label>
+                  <button type="button" onClick={() => setTextClips((p) => p.map((t) => t.id === selectedT1.id ? { ...t, hasBg: !t.hasBg } : t))} className={`rounded-md border px-3 py-1.5 text-[11px] font-semibold ${selectedT1.hasBg ? 'border-amber-500 bg-amber-500/20 text-amber-200' : 'border-emerald-500/50 bg-emerald-500/10 text-emerald-200'}`}>
+                    {selectedT1.hasBg ? 'إلغاء خلفية النص' : 'إظهار خلفية النص'}
+                  </button>
                   {selectedT1.hasBg && (
                     <input
                       type="color"

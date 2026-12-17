@@ -182,6 +182,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   const audioRefsMap = useRef<Map<string, HTMLAudioElement>>(new Map());
   const [stageDrag, setStageDrag] = useState<DragStageTarget | null>(null);
   const [timelineDrag, setTimelineDrag] = useState<DragTimelineTarget | null>(null);
+  const [isTimelineFileOver, setIsTimelineFileOver] = useState(false);
+  const [pendingDroppedFiles, setPendingDroppedFiles] = useState<string[]>([]);
+
 
   // Fetch Windows / System fonts from server
   useEffect(() => {
@@ -508,6 +511,45 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     },
     [a1Clips, v1Clips, playheadSec]
   );
+
+  // Files dropped from the desktop are uploaded first, then placed as soon as
+  // their MediaItem appears in mediaList. This avoids adding a stale/unknown ID.
+  const handleTimelineFilesDrop = useCallback(async (files: FileList | File[]) => {
+    const accepted = Array.from(files).filter((file) => {
+      const name = file.name.toLowerCase();
+      return file.type.startsWith('audio/') || file.type.startsWith('video/') ||
+        file.type.startsWith('image/') || /\\.(gif|mkv|avi|mov|webm|mp3|wav|flac|m4a|aac|ogg|mp4|m4v|jpg|jpeg|png|webp)$/i.test(name);
+    });
+    if (!accepted.length) return;
+    setPendingDroppedFiles((prev) => [...prev, ...accepted.map((f) => f.name)]);
+    const transfer = new DataTransfer();
+    accepted.forEach((file) => transfer.items.add(file));
+    try {
+      await onUploadFiles(transfer.files);
+    } catch (error) {
+      setPendingDroppedFiles((prev) => prev.filter((name) => !accepted.some((f) => f.name === name)));
+      console.error('Timeline upload failed:', error);
+      window.alert('تعذر رفع الملف. راجع رسالة الخطأ أو جرّب الملف مرة أخرى.');
+    }
+  }, [onUploadFiles]);
+
+  useEffect(() => {
+    if (!pendingDroppedFiles.length || !mediaList.length) return;
+    const remaining = [...pendingDroppedFiles];
+    const ready: MediaItem[] = [];
+    for (const name of pendingDroppedFiles) {
+      const found = mediaList.find((item) => item.originalName === name && !ready.some((r) => r.id === item.id));
+      if (found) {
+        ready.push(found);
+        const index = remaining.indexOf(name);
+        if (index >= 0) remaining.splice(index, 1);
+      }
+    }
+    if (ready.length) {
+      ready.forEach((item) => addAssetToTimeline(item));
+      setPendingDroppedFiles(remaining);
+    }
+  }, [mediaList, pendingDroppedFiles, addAssetToTimeline]);
 
   const addNewTextClip = () => {
     const uid = `txt-${Date.now().toString(36)}`;
@@ -1589,8 +1631,36 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             ref={timelineScrollRef}
             dir="ltr"
             data-testid="premiere-timeline-scroll"
-            className="flex-1 overflow-x-auto select-none bg-[#080B10]"
+            className={`flex-1 overflow-x-auto select-none bg-[#080B10] relative ${isTimelineFileOver ? 'ring-2 ring-inset ring-amber-400/80' : ''}`}
+            onDragEnter={(e) => {
+              if (e.dataTransfer?.types?.includes('Files')) {
+                e.preventDefault();
+                setIsTimelineFileOver(true);
+              }
+            }}
+            onDragOver={(e) => {
+              if (e.dataTransfer?.types?.includes('Files')) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'copy';
+                setIsTimelineFileOver(true);
+              }
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setIsTimelineFileOver(false);
+            }}
+            onDrop={(e) => {
+              if (!e.dataTransfer?.files?.length) return;
+              e.preventDefault();
+              e.stopPropagation();
+              setIsTimelineFileOver(false);
+              void handleTimelineFilesDrop(e.dataTransfer.files);
+            }}
           >
+            {isTimelineFileOver && (
+              <div className="sticky top-2 z-50 mx-3 mt-2 rounded-lg border-2 border-dashed border-amber-400 bg-amber-400/10 px-4 py-3 text-center text-sm font-semibold text-amber-200 pointer-events-none">
+                أفلت الملفات هنا — سيتعرف البرنامج على نوعها ويضيف الصوت إلى A1 والفيديو والصور إلى V1 وGIF إلى V2
+              </div>
+            )}
             <div style={{ width: `${trackWidthPx}px` }} className="relative">
               {/* Time Ruler */}
               <div

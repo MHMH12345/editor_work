@@ -33,6 +33,8 @@ if errorlevel 1 (
 for /f "delims=" %%B in ('git branch --show-current') do set BRANCH=%%B
 if not defined BRANCH set BRANCH=main
 
+for /f "delims=" %%H in ('git rev-parse HEAD') do set PREV_HEAD=%%H
+
 git pull --ff-only origin "%BRANCH%"
 if errorlevel 1 (
   echo.
@@ -44,7 +46,7 @@ if errorlevel 1 (
 set NEED_INSTALL=0
 if not exist "node_modules" set NEED_INSTALL=1
 
-git diff ORIG_HEAD HEAD --quiet -- package.json package-lock.json
+git diff "%PREV_HEAD%" HEAD --quiet -- package.json package-lock.json
 if errorlevel 1 set NEED_INSTALL=1
 
 if "%NEED_INSTALL%"=="1" (

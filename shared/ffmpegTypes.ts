@@ -163,6 +163,7 @@ export interface ComposeTextClip {
   durationSec: number;
   xPct: number;
   yPct: number;
+  textAlign?: 'left' | 'center' | 'right';
   pngDataUrl?: string;
   fadeInSec?: number;
   fadeOutSec?: number;

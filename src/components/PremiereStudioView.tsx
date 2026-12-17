@@ -353,17 +353,16 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
       // Mouse wheel directly over the timeline: zoom around the pointer.
       if (Math.abs(e.deltaY) < 1) return;
       e.preventDefault();
-      // Zoom around the red playhead column, never around the mouse pointer.
-      const anchorSec = playheadSec;
-      const playheadScreenX = anchorSec * pxPerSec - wrap.scrollLeft;
+      // Keep the timeline time-point at the exact center of the visible viewport while zooming.
+      const centerX = wrap.clientWidth / 2;
+      const anchorSec = (wrap.scrollLeft + centerX) / pxPerSec;
       const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
       const nextScale = Math.max(8, Math.min(4000, Math.round(pxPerSec * factor)));
       if (nextScale === pxPerSec) return;
       setPxPerSec(nextScale);
-      // Keep the playhead at the same screen position after the timeline width updates.
       requestAnimationFrame(() => requestAnimationFrame(() => {
         const maxScroll = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
-        wrap.scrollLeft = Math.max(0, Math.min(maxScroll, anchorSec * nextScale - playheadScreenX));
+        wrap.scrollLeft = Math.max(0, Math.min(maxScroll, anchorSec * nextScale - centerX));
       }));
     };
     wrap.addEventListener('wheel', handleWheel, { passive: false });

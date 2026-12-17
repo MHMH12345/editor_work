@@ -30,6 +30,7 @@ import {
   clampTrimRange,
   formatCommandPreview,
   formatTimecode,
+  getFormatMeta,
   parseFfmpegProgressLine,
   resolveOutputExtension,
 } from './src/utils/ffmpegCommand';
@@ -988,6 +989,12 @@ async function startServer() {
     const entry = mediaStore.get(mediaId);
     if (!entry || !fs.existsSync(entry.filePath)) {
       res.status(404).json({ error: 'الملف المصدر غير موجود.' });
+      return;
+    }
+
+    const outputMeta = getFormatMeta(quality.targetFormat);
+    if (mode !== 'trim' && outputMeta?.audioOnly && !entry.item.hasAudio) {
+      res.status(400).json({ error: 'الملف المصدر لا يحتوي على مسار صوتي يمكن تصديره.' });
       return;
     }
 

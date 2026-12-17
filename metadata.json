@@ -1,0 +1,6 @@
+{
+  "name": "عارض 3D أوفلاين — Three.js Desktop WebView",
+  "description": "عارض 3D تفاعلي يعمل أوفلاين لإضاءة PBR (RoomEnvironment) ومجسمات وخامات إجرائية محسّن للأجهزة الضعيفة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

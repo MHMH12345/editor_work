@@ -1,0 +1,1909 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Clapperboard,
+  Film,
+  Image as ImageIcon,
+  Layers,
+  Move,
+  Music,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  Scissors,
+  Sparkles,
+  Trash2,
+  Type,
+  Upload,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import type {
+  ComposeAudioClip,
+  ComposeOverlayClip,
+  ComposeRequestPayload,
+  ComposeTextClip,
+  ComposeVisualClip,
+  EncodingSpeedPreset,
+  MediaItem,
+  OverlayMotion,
+  SystemFontInfo,
+} from '../../shared/ffmpegTypes';
+import { computeComposeDimensions, computeComposeDurationSec } from '../utils/composeFfmpeg';
+import { formatTimecode } from '../utils/ffmpegCommand';
+
+interface PremiereStudioViewProps {
+  mediaList: MediaItem[];
+  onUploadFiles: (files: FileList) => Promise<void>;
+  isUploading: boolean;
+  onStartComposeJob: (payload: ComposeRequestPayload) => Promise<void>;
+  isSubmitting: boolean;
+}
+
+type SelectedRef =
+  | { track: 'v1'; id: string }
+  | { track: 'v2'; id: string }
+  | { track: 't1'; id: string }
+  | { track: 'a1'; id: string }
+  | null;
+
+type DragStageTarget =
+  | { track: 'v2'; id: string; startX: number; startY: number; origXPct: number; origYPct: number }
+  | { track: 't1'; id: string; startX: number; startY: number; origXPct: number; origYPct: number };
+
+type DragTimelineTarget = {
+  track: 'v1' | 'v2' | 't1' | 'a1';
+  id: string;
+  mode: 'move' | 'resize' | 'trim-start' | 'playhead';
+  startClientX: number;
+  origStartSec: number;
+  origDurationSec: number;
+};
+
+function computePreviewMotionOffset(
+  motion: OverlayMotion,
+  elapsed: number,
+  dur: number
+): { dxPx: number; dyPx: number } {
+  const safeDur = Math.max(0.1, dur);
+  switch (motion) {
+    case 'slide_lr':
+      return { dxPx: -70 + 140 * Math.min(1, elapsed / safeDur), dyPx: 0 };
+    case 'slide_rl':
+      return { dxPx: 70 - 140 * Math.min(1, elapsed / safeDur), dyPx: 0 };
+    case 'float':
+      return { dxPx: 0, dyPx: 10 * Math.sin(elapsed * 3.5) };
+    case 'bounce':
+      return { dxPx: 18 * Math.sin(elapsed * 3), dyPx: -12 * Math.abs(Math.sin(elapsed * 4)) };
+    default:
+      return { dxPx: 0, dyPx: 0 };
+  }
+}
+
+async function renderTextClipToPngDataUrl(
+  clip: ComposeTextClip,
+  canvasW: number,
+  canvasH: number
+): Promise<string> {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvasW;
+  canvas.height = canvasH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+
+  ctx.clearRect(0, 0, canvasW, canvasH);
+  const scaleRatio = canvasW / 1280;
+  const scaledFontSize = Math.max(14, Math.round(clip.fontSize * scaleRatio));
+  const weight = clip.bold ? '700' : '500';
+  const fontFamilyQuoted = clip.fontFamily.includes(' ') ? `"${clip.fontFamily}"` : clip.fontFamily;
+  ctx.font = `${weight} ${scaledFontSize}px ${fontFamilyQuoted}, "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  const lines = (clip.text || '').split('\n').filter((l) => l.length > 0);
+  if (lines.length === 0) return canvas.toDataURL('image/png');
+
+  const lineHeight = Math.round(scaledFontSize * 1.32);
+  const cx = (clip.xPct / 100) * canvasW;
+  const cy = (clip.yPct / 100) * canvasH;
+
+  const maxWidth = Math.max(...lines.map((line) => ctx.measureText(line).width));
+  const totalHeight = lines.length * lineHeight;
+
+  if (clip.hasBg) {
+    const padX = Math.round(scaledFontSize * 0.55);
+    const padY = Math.round(scaledFontSize * 0.3);
+    const boxX = cx - maxWidth / 2 - padX;
+    const boxY = cy - totalHeight / 2 - padY;
+    const boxW = maxWidth + padX * 2;
+    const boxH = totalHeight + padY * 2;
+    const r = Math.round(scaledFontSize * 0.28);
+
+    ctx.save();
+    ctx.globalAlpha = 0.82;
+    ctx.fillStyle = clip.bgColor || '#0B0E14';
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxW, boxH, r);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.shadowColor = 'rgba(0,0,0,0.65)';
+  ctx.shadowBlur = Math.max(4, Math.round(scaledFontSize * 0.14));
+  ctx.shadowOffsetY = 2;
+  ctx.fillStyle = clip.color || '#FFFFFF';
+
+  lines.forEach((line, idx) => {
+    const y = cy - ((lines.length - 1) * lineHeight) / 2 + idx * lineHeight;
+    ctx.fillText(line, cx, y);
+  });
+
+  return canvas.toDataURL('image/png');
+}
+
+export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
+  mediaList,
+  onUploadFiles,
+  isUploading,
+  onStartComposeJob,
+  isSubmitting,
+}) => {
+  const [binFilter, setBinFilter] = useState<'all' | 'video' | 'image' | 'audio'>('all');
+  const [fonts, setFonts] = useState<SystemFontInfo[]>([
+    { family: 'IBM Plex Sans Arabic', source: 'builtin' },
+    { family: 'Tahoma', source: 'builtin' },
+    { family: 'Segoe UI', source: 'builtin' },
+    { family: 'Arial', source: 'builtin' },
+    { family: 'Cairo', source: 'builtin' },
+  ]);
+  const [localFontsLoaded, setLocalFontsLoaded] = useState(false);
+
+  // Timeline tracks
+  const [v1Clips, setV1Clips] = useState<ComposeVisualClip[]>(() => {
+    const firstImg = mediaList.find((m) => m.kind === 'image');
+    const firstVid = mediaList.find((m) => m.kind === 'video');
+    if (firstImg) {
+      return [{ id: 'v1-init', mediaId: firstImg.id, startSec: 0, durationSec: 4, sourceOffsetSec: 0, volume: 1 }];
+    }
+    if (firstVid) {
+      return [
+        {
+          id: 'v1-init',
+          mediaId: firstVid.id,
+          startSec: 0,
+          durationSec: Math.min(6, firstVid.durationSec || 5),
+          sourceOffsetSec: 0,
+          volume: 1,
+        },
+      ];
+    }
+    return [];
+  });
+  const [v2Overlays, setV2Overlays] = useState<ComposeOverlayClip[]>(() => {
+    const gif = mediaList.find((m) => m.kind === 'gif');
+    return gif
+      ? [
+          {
+            id: 'v2-init',
+            mediaId: gif.id,
+            startSec: 0.5,
+            durationSec: 4,
+            xPct: 80,
+            yPct: 24,
+            wPct: 18,
+            motion: 'float',
+          },
+        ]
+      : [];
+  });
+  const [textClips, setTextClips] = useState<ComposeTextClip[]>([
+    {
+      id: 'txt-init',
+      text: 'عنوان الفيديو الرئيسي',
+      fontFamily: 'IBM Plex Sans Arabic',
+      fontSize: 48,
+      color: '#FFFFFF',
+      bgColor: '#0B0E14',
+      hasBg: true,
+      bold: true,
+      startSec: 0,
+      durationSec: 4,
+      xPct: 50,
+      yPct: 78,
+    },
+  ]);
+  const [a1Clips, setA1Clips] = useState<ComposeAudioClip[]>(() => {
+    const aud = mediaList.find((m) => m.kind === 'audio');
+    return aud
+      ? [
+          {
+            id: 'a1-init',
+            mediaId: aud.id,
+            startSec: 0,
+            durationSec: Math.min(8, aud.durationSec || 6),
+            sourceOffsetSec: 0,
+            volume: 0.9,
+          },
+        ]
+      : [];
+  });
+
+  const [selected, setSelected] = useState<SelectedRef>({ track: 't1', id: 'txt-init' });
+  const [playheadSec, setPlayheadSec] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [pxPerSec, setPxPerSec] = useState(48);
+
+  // Export settings
+  const [targetFormat, setTargetFormat] = useState('mp4');
+  const [resolution, setResolution] = useState<'1080p' | '720p' | 'vertical_1080'>('720p');
+  const [crf, setCrf] = useState(20);
+  const [preset, setPreset] = useState<EncodingSpeedPreset>('veryfast');
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const timelineScrollRef = useRef<HTMLDivElement | null>(null);
+  const v1VideoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRefsMap = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const didSeedRef = useRef(false);
+  const [stageDrag, setStageDrag] = useState<DragStageTarget | null>(null);
+  const [timelineDrag, setTimelineDrag] = useState<DragTimelineTarget | null>(null);
+
+  // Auto-seed starter tracks if mediaList arrives after initial mount
+  useEffect(() => {
+    if (didSeedRef.current || mediaList.length === 0) return;
+    didSeedRef.current = true;
+    setV1Clips((prev) => {
+      if (prev.length > 0) return prev;
+      const firstImg = mediaList.find((m) => m.kind === 'image');
+      const firstVid = mediaList.find((m) => m.kind === 'video');
+      if (firstImg) {
+        return [{ id: 'v1-init', mediaId: firstImg.id, startSec: 0, durationSec: 4, sourceOffsetSec: 0, volume: 1 }];
+      }
+      if (firstVid) {
+        return [{ id: 'v1-init', mediaId: firstVid.id, startSec: 0, durationSec: Math.min(6, firstVid.durationSec || 5), sourceOffsetSec: 0, volume: 1 }];
+      }
+      return prev;
+    });
+    setV2Overlays((prev) => {
+      if (prev.length > 0) return prev;
+      const gif = mediaList.find((m) => m.kind === 'gif');
+      return gif
+        ? [{ id: 'v2-init', mediaId: gif.id, startSec: 0.5, durationSec: 4, xPct: 80, yPct: 24, wPct: 18, motion: 'float' }]
+        : prev;
+    });
+    setA1Clips((prev) => {
+      if (prev.length > 0) return prev;
+      const aud = mediaList.find((m) => m.kind === 'audio');
+      return aud
+        ? [{ id: 'a1-init', mediaId: aud.id, startSec: 0, durationSec: Math.min(8, aud.durationSec || 6), sourceOffsetSec: 0, volume: 0.9 }]
+        : prev;
+    });
+  }, [mediaList]);
+
+  // Fetch Windows / System fonts from server
+  useEffect(() => {
+    fetch('/api/fonts')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { fonts?: SystemFontInfo[] } | null) => {
+        if (data?.fonts && data.fonts.length > 0) {
+          setFonts(data.fonts);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleLoadBrowserLocalFonts = async () => {
+    const win = window as unknown as {
+      queryLocalFonts?: () => Promise<Array<{ family: string }>>;
+    };
+    if (typeof win.queryLocalFonts !== 'function') return;
+    try {
+      const localList = await win.queryLocalFonts();
+      const map = new Map<string, SystemFontInfo>();
+      for (const f of fonts) {
+        map.set(f.family.toLowerCase(), f);
+      }
+      for (const lf of localList) {
+        if (lf.family && !map.has(lf.family.toLowerCase())) {
+          map.set(lf.family.toLowerCase(), { family: lf.family, source: 'windows' });
+        }
+      }
+      setFonts(Array.from(map.values()).sort((a, b) => a.family.localeCompare(b.family)));
+      setLocalFontsLoaded(true);
+    } catch {
+      // User dismissed or unsupported browser
+    }
+  };
+
+  const mediaById = useMemo(() => {
+    const map = new Map<string, MediaItem>();
+    for (const m of mediaList) map.set(m.id, m);
+    return map;
+  }, [mediaList]);
+
+  const totalDurationSec = useMemo(
+    () =>
+      Math.max(
+        6,
+        computeComposeDurationSec({
+          v1Clips,
+          v2Overlays,
+          textClips,
+          a1Clips,
+        })
+      ),
+    [v1Clips, v2Overlays, textClips, a1Clips]
+  );
+
+  // Playback clock
+  useEffect(() => {
+    if (!isPlaying) return;
+    let lastTs = performance.now();
+    let rafId = 0;
+
+    const tick = (now: number) => {
+      const dt = (now - lastTs) / 1000;
+      lastTs = now;
+      setPlayheadSec((prev) => {
+        const next = prev + dt;
+        if (next >= totalDurationSec) {
+          setIsPlaying(false);
+          return 0;
+        }
+        return Number(next.toFixed(3));
+      });
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [isPlaying, totalDurationSec]);
+
+  // Active clips at current playhead
+  const activeV1 = useMemo(() => {
+    return (
+      v1Clips.find(
+        (c) => playheadSec >= c.startSec && playheadSec <= c.startSec + c.durationSec
+      ) || null
+    );
+  }, [v1Clips, playheadSec]);
+
+  const activeV1Media = activeV1 ? mediaById.get(activeV1.mediaId) || null : null;
+
+  const activeOverlays = useMemo(
+    () =>
+      v2Overlays.filter(
+        (ov) => playheadSec >= ov.startSec && playheadSec <= ov.startSec + ov.durationSec
+      ),
+    [v2Overlays, playheadSec]
+  );
+
+  const activeTexts = useMemo(
+    () =>
+      textClips.filter(
+        (t) => playheadSec >= t.startSec && playheadSec <= t.startSec + t.durationSec
+      ),
+    [textClips, playheadSec]
+  );
+
+  // Sync preview V1 <video> element with timeline playhead
+  useEffect(() => {
+    const vid = v1VideoRef.current;
+    if (!vid || !activeV1 || !activeV1Media || activeV1Media.kind !== 'video') return;
+    const desiredTime = Math.max(0, playheadSec - activeV1.startSec + activeV1.sourceOffsetSec);
+    vid.volume = Math.max(0, Math.min(1, activeV1.volume));
+    if (Math.abs(vid.currentTime - desiredTime) > 0.25) {
+      vid.currentTime = desiredTime;
+    }
+    if (isPlaying && vid.paused) {
+      vid.play().catch(() => {});
+    } else if (!isPlaying && !vid.paused) {
+      vid.pause();
+    }
+  }, [activeV1, activeV1Media, playheadSec, isPlaying]);
+
+  // Sync A1 <audio> elements with timeline playhead
+  useEffect(() => {
+    for (const aud of a1Clips) {
+      const el = audioRefsMap.current.get(aud.id);
+      if (!el) continue;
+      const inRange = playheadSec >= aud.startSec && playheadSec <= aud.startSec + aud.durationSec;
+      el.volume = Math.max(0, Math.min(1, aud.volume));
+      if (inRange) {
+        const desired = Math.max(0, playheadSec - aud.startSec + aud.sourceOffsetSec);
+        if (Math.abs(el.currentTime - desired) > 0.3) {
+          el.currentTime = desired;
+        }
+        if (isPlaying && el.paused) {
+          el.play().catch(() => {});
+        } else if (!isPlaying && !el.paused) {
+          el.pause();
+        }
+      } else if (!el.paused) {
+        el.pause();
+      }
+    }
+  }, [a1Clips, playheadSec, isPlaying]);
+
+  // Direct Mouse-Wheel Zoom on Premiere multi-track timeline
+  useEffect(() => {
+    const wrap = timelineScrollRef.current;
+    if (!wrap) return;
+    const handleWheel = (e: WheelEvent) => {
+      // Ctrl/Cmd + wheel: zoom around the pointer, with fine-grained millisecond scale.
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const rect = wrap.getBoundingClientRect();
+        const pointerX = e.clientX - rect.left;
+        const anchorSec = (wrap.scrollLeft + pointerX) / pxPerSec;
+        const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+        const nextScale = Math.max(8, Math.min(4000, Math.round(pxPerSec * factor)));
+        setPxPerSec(nextScale);
+        requestAnimationFrame(() => { wrap.scrollLeft = Math.max(0, anchorSec * nextScale - pointerX); });
+        return;
+      }
+      // Shift + wheel: horizontal navigation (left/right) without changing zoom.
+      if (e.shiftKey) {
+        e.preventDefault();
+        wrap.scrollLeft += e.deltaY || e.deltaX;
+        return;
+      }
+      if (Math.abs(e.deltaY) < 1) return;
+      e.preventDefault();
+      wrap.scrollLeft += e.deltaY;
+    };
+    wrap.addEventListener('wheel', handleWheel, { passive: false });
+    return () => wrap.removeEventListener('wheel', handleWheel);
+  }, [pxPerSec]);
+
+  // Stage pointer drag (move GIFs & Text directly on the monitor)
+  useEffect(() => {
+    if (!stageDrag) return;
+    const onMove = (e: PointerEvent) => {
+      const stage = stageRef.current;
+      if (!stage) return;
+      const rect = stage.getBoundingClientRect();
+      const dxPct = ((e.clientX - stageDrag.startX) / Math.max(1, rect.width)) * 100;
+      const dyPct = ((e.clientY - stageDrag.startY) / Math.max(1, rect.height)) * 100;
+      const nextX = Math.max(5, Math.min(95, Number((stageDrag.origXPct + dxPct).toFixed(1))));
+      const nextY = Math.max(5, Math.min(95, Number((stageDrag.origYPct + dyPct).toFixed(1))));
+
+      if (stageDrag.track === 'v2') {
+        setV2Overlays((prev) =>
+          prev.map((ov) => (ov.id === stageDrag.id ? { ...ov, xPct: nextX, yPct: nextY } : ov))
+        );
+      } else {
+        setTextClips((prev) =>
+          prev.map((t) => (t.id === stageDrag.id ? { ...t, xPct: nextX, yPct: nextY } : t))
+        );
+      }
+    };
+    const onUp = () => setStageDrag(null);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [stageDrag]);
+
+  // Timeline drag (move or resize clips, or scrub playhead)
+  useEffect(() => {
+    if (!timelineDrag) return;
+    const onMove = (e: PointerEvent) => {
+      if (timelineDrag.mode === 'playhead') {
+        const wrap = timelineScrollRef.current;
+        if (!wrap) return;
+        const rect = wrap.getBoundingClientRect();
+        const xInTrack = e.clientX - rect.left + wrap.scrollLeft;
+        const sec = Math.max(0, Math.min(totalDurationSec, xInTrack / pxPerSec));
+        setPlayheadSec(Number(sec.toFixed(3)));
+        return;
+      }
+
+      const deltaSec = (e.clientX - timelineDrag.startClientX) / pxPerSec;
+
+      const updateBounds = <T extends { id: string; startSec: number; durationSec: number }>(
+        list: T[]
+      ): T[] =>
+        list.map((c) => {
+          if (c.id !== timelineDrag.id) return c;
+          if (timelineDrag.mode === 'move') {
+            return {
+              ...c,
+              startSec: Math.max(0, Number((timelineDrag.origStartSec + deltaSec).toFixed(2))),
+            };
+          }
+          return {
+            ...c,
+            durationSec: Math.max(0.4, Number((timelineDrag.origDurationSec + deltaSec).toFixed(2))),
+          };
+        });
+
+      if (timelineDrag.track === 'v1') setV1Clips(updateBounds);
+      if (timelineDrag.track === 'v2') setV2Overlays(updateBounds);
+      if (timelineDrag.track === 't1') setTextClips(updateBounds);
+      if (timelineDrag.track === 'a1') setA1Clips(updateBounds);
+    };
+
+    const onUp = () => setTimelineDrag(null);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [timelineDrag, pxPerSec, totalDurationSec]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+      if (event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        splitSelectedAtPlayhead();
+      }
+      if ((event.key === 'Delete' || event.key === 'Backspace') && selected) {
+        event.preventDefault();
+        deleteSelectedClip();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  // Add helpers
+  const addAssetToTimeline = useCallback(
+    (item: MediaItem, forceOverlay = false) => {
+      const uid = `${item.id}-${Date.now().toString(36)}`;
+      if (item.kind === 'audio') {
+        const lastEnd = a1Clips.reduce((m, c) => Math.max(m, c.startSec + c.durationSec), 0);
+        const clip: ComposeAudioClip = {
+          id: uid,
+          mediaId: item.id,
+          startSec: Number(lastEnd.toFixed(2)),
+          durationSec: Math.max(1, item.durationSec || 5),
+          sourceOffsetSec: 0,
+          volume: 1,
+        };
+        setA1Clips((prev) => [...prev, clip]);
+        setSelected({ track: 'a1', id: uid });
+        return;
+      }
+
+      if (item.kind === 'gif' || forceOverlay) {
+        const clip: ComposeOverlayClip = {
+          id: uid,
+          mediaId: item.id,
+          startSec: Number(playheadSec.toFixed(2)),
+          durationSec: Math.max(1, item.durationSec || 4),
+          xPct: 50,
+          yPct: 50,
+          wPct: 22,
+          motion: item.kind === 'gif' ? 'float' : 'static',
+        };
+        setV2Overlays((prev) => [...prev, clip]);
+        setSelected({ track: 'v2', id: uid });
+        return;
+      }
+
+      // Video or Static Image -> append sequentially on Track V1
+      const lastEnd = v1Clips.reduce((m, c) => Math.max(m, c.startSec + c.durationSec), 0);
+      const clip: ComposeVisualClip = {
+        id: uid,
+        mediaId: item.id,
+        startSec: Number(lastEnd.toFixed(2)),
+        durationSec: item.kind === 'image' ? 4 : Math.max(0.5, item.durationSec || 5),
+        sourceOffsetSec: 0,
+        volume: 1,
+      };
+      setV1Clips((prev) => [...prev, clip]);
+      setSelected({ track: 'v1', id: uid });
+    },
+    [a1Clips, v1Clips, playheadSec]
+  );
+
+  const addNewTextClip = () => {
+    const uid = `txt-${Date.now().toString(36)}`;
+    const newTxt: ComposeTextClip = {
+      id: uid,
+      text: 'نص جديد قابل للتحريك',
+      fontFamily: fonts[0]?.family || 'IBM Plex Sans Arabic',
+      fontSize: 48,
+      color: '#FFFFFF',
+      bgColor: '#0B0E14',
+      hasBg: true,
+      bold: true,
+      startSec: Number(playheadSec.toFixed(2)),
+      durationSec: 4,
+      xPct: 50,
+      yPct: 50,
+    };
+    setTextClips((prev) => [...prev, newTxt]);
+    setSelected({ track: 't1', id: uid });
+  };
+
+  const splitSelectedAtPlayhead = () => {
+    // If no clip is selected, cut the clip directly under the playhead (topmost first).
+    const selectedContainsPlayhead = selected && (
+      (selected.track === 'v1' && v1Clips.some((c) => c.id === selected.id && playheadSec > c.startSec && playheadSec < c.startSec + c.durationSec)) ||
+      (selected.track === 'v2' && v2Overlays.some((c) => c.id === selected.id && playheadSec > c.startSec && playheadSec < c.startSec + c.durationSec)) ||
+      (selected.track === 'a1' && a1Clips.some((c) => c.id === selected.id && playheadSec > c.startSec && playheadSec < c.startSec + c.durationSec)) ||
+      (selected.track === 't1' && textClips.some((c) => c.id === selected.id && playheadSec > c.startSec && playheadSec < c.startSec + c.durationSec))
+    );
+    const target = (selectedContainsPlayhead ? selected : null) ||
+      (v2Overlays.find((c) => playheadSec > c.startSec && playheadSec < c.startSec + c.durationSec)
+        ? { track: 'v2' as const, id: v2Overlays.find((c) => playheadSec > c.startSec && playheadSec < c.startSec + c.durationSec)!.id }
+        : v1Clips.find((c) => playheadSec > c.startSec && playheadSec < c.startSec + c.durationSec)
+          ? { track: 'v1' as const, id: v1Clips.find((c) => playheadSec > c.startSec && playheadSec < c.startSec + c.durationSec)!.id }
+          : a1Clips.find((c) => playheadSec > c.startSec && playheadSec < c.startSec + c.durationSec)
+            ? { track: 'a1' as const, id: a1Clips.find((c) => playheadSec > c.startSec && c.startSec + c.durationSec > playheadSec)!.id }
+            : textClips.find((c) => playheadSec > c.startSec && playheadSec < c.startSec + c.durationSec)
+              ? { track: 't1' as const, id: textClips.find((c) => playheadSec > c.startSec && c.startSec + c.durationSec > playheadSec)!.id }
+              : null);
+    if (!target) return;
+    const split = playheadSec;
+    const splitList = <T extends { id: string; startSec: number; durationSec: number }>(
+      list: T[],
+      sourceAware = false
+    ): T[] | null => {
+      const clip = list.find((item) => item.id === target.id);
+      if (!clip) return null;
+      const end = clip.startSec + clip.durationSec;
+      if (split <= clip.startSec + 0.001 || split >= end - 0.001) return null;
+      const leftDuration = Number((split - clip.startSec).toFixed(3));
+      const rightDuration = Number((end - split).toFixed(3));
+      return list.flatMap((item) => item.id !== clip.id ? [item] : [
+        { ...item, durationSec: leftDuration },
+        {
+          ...item,
+          id: `${item.id}-split-${Date.now().toString(36)}`,
+          startSec: split,
+          durationSec: rightDuration,
+          ...(sourceAware && 'sourceOffsetSec' in item
+            ? { sourceOffsetSec: Number(((item as T & { sourceOffsetSec: number }).sourceOffsetSec + leftDuration).toFixed(3)) }
+            : {}),
+        } as T,
+      ]);
+    };
+
+    let didSplit = false;
+    if (target.track === 'v1') {
+      const next = splitList(v1Clips, true);
+      if (next) { setV1Clips(next); didSplit = true; }
+    } else if (target.track === 'a1') {
+      const next = splitList(a1Clips, true);
+      if (next) { setA1Clips(next); didSplit = true; }
+    } else if (target.track === 'v2') {
+      const next = splitList(v2Overlays);
+      if (next) { setV2Overlays(next); didSplit = true; }
+    } else if (target.track === 't1') {
+      const next = splitList(textClips);
+      if (next) { setTextClips(next); didSplit = true; }
+    }
+    if (didSplit) setSelected(null);
+  };
+
+  const deleteSelectedClip = () => {
+    if (!selected) return;
+    if (selected.track === 'v1') setV1Clips((p) => p.filter((c) => c.id !== selected.id));
+    if (selected.track === 'v2') setV2Overlays((p) => p.filter((c) => c.id !== selected.id));
+    if (selected.track === 't1') setTextClips((p) => p.filter((c) => c.id !== selected.id));
+    if (selected.track === 'a1') setA1Clips((p) => p.filter((c) => c.id !== selected.id));
+    setSelected(null);
+  };
+
+  const filteredBin = useMemo(() => {
+    return mediaList.filter((m) => {
+      if (binFilter === 'all') return true;
+      if (binFilter === 'image') return m.kind === 'image' || m.kind === 'gif';
+      return m.kind === binFilter;
+    });
+  }, [mediaList, binFilter]);
+
+  const handleExportCompose = async () => {
+    if (isSubmitting) return;
+    const { width, height } = computeComposeDimensions(resolution);
+    const renderedTexts: ComposeTextClip[] = await Promise.all(
+      textClips.map(async (t) => ({
+        ...t,
+        pngDataUrl: await renderTextClipToPngDataUrl(t, width, height),
+      }))
+    );
+
+    await onStartComposeJob({
+      v1Clips,
+      v2Overlays,
+      textClips: renderedTexts,
+      a1Clips,
+      targetFormat,
+      resolution,
+      crf,
+      preset,
+    });
+  };
+
+  const selectedV1 =
+    selected?.track === 'v1' ? v1Clips.find((c) => c.id === selected.id) || null : null;
+  const selectedV2 =
+    selected?.track === 'v2' ? v2Overlays.find((c) => c.id === selected.id) || null : null;
+  const selectedT1 =
+    selected?.track === 't1' ? textClips.find((c) => c.id === selected.id) || null : null;
+  const selectedA1 =
+    selected?.track === 'a1' ? a1Clips.find((c) => c.id === selected.id) || null : null;
+
+  const trackWidthPx = Math.max(600, Math.round(totalDurationSec * pxPerSec));
+  const rulerStepSec = pxPerSec >= 2500 ? 0.001 : pxPerSec >= 900 ? 0.01 : pxPerSec >= 300 ? 0.05 : pxPerSec >= 180 ? 0.1 : pxPerSec >= 110 ? 0.5 : pxPerSec >= 55 ? 1 : pxPerSec >= 25 ? 2 : 5;
+  const rulerTicks: number[] = [];
+  for (let t = 0; t <= totalDurationSec + rulerStepSec / 2 && rulerTicks.length < 3000; t += rulerStepSec) {
+    rulerTicks.push(Number(t.toFixed(2)));
+  }
+
+  return (
+    <div dir="rtl" className="flex-1 min-h-0 flex flex-col bg-[#0B0E14] overflow-y-auto lg:overflow-hidden">
+      {/* Hidden Audio Sync Players */}
+      <div className="hidden" aria-hidden="true">
+        {a1Clips.map((aud) => (
+          <audio
+            key={aud.id}
+            ref={(el) => {
+              if (el) audioRefsMap.current.set(aud.id, el);
+              else audioRefsMap.current.delete(aud.id);
+            }}
+            src={`/api/media/${encodeURIComponent(aud.mediaId)}/stream`}
+            preload="auto"
+          />
+        ))}
+      </div>
+
+      {/* Top 3-Column Premiere Workspace */}
+      <div className="lg:flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-[270px_1fr_310px] lg:overflow-hidden">
+        {/* Column 1 (Right in RTL): Project Media & Assets Bin */}
+        <aside className="border-b lg:border-b-0 lg:border-e border-[#232B3A] bg-[#0E131C] flex flex-col min-h-0 lg:overflow-hidden">
+          <div className="p-3 border-b border-[#232B3A] space-y-2.5 shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-bold text-slate-100 flex items-center gap-1.5">
+                <Layers className="w-4 h-4 text-amber-400" />
+                <span>عناصر المشروع</span>
+              </h2>
+              <button
+                type="button"
+                onClick={addNewTextClip}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[11px] font-semibold text-amber-300 cursor-pointer"
+              >
+                <Type className="w-3.5 h-3.5" />
+                <span>إضافة نص</span>
+              </button>
+            </div>
+
+            <label className="w-full py-2 px-3 rounded-lg border border-dashed border-[#2C364A] hover:border-amber-500/70 bg-[#090C11] text-center flex items-center justify-center gap-2 text-xs text-slate-300 cursor-pointer">
+              <Upload className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>{isUploading ? 'جاري الرفع...' : 'رفع صور / صوت / فيديو / GIF'}</span>
+              <input
+                type="file"
+                multiple
+                accept="video/*,audio/*,image/*,.gif,.png,.jpg,.jpeg,.webp,.mkv,.avi,.mov,.webm,.flac,.mp3,.wav"
+                className="sr-only"
+                onChange={(e) => {
+                  if (e.target.files && e.target.files.length > 0) {
+                    onUploadFiles(e.target.files);
+                    e.target.value = '';
+                  }
+                }}
+              />
+            </label>
+
+            {/* Filter Chips */}
+            <div className="grid grid-cols-4 gap-1 bg-[#090C11] p-0.5 rounded-md border border-[#1E2636] text-[11px]">
+              {(
+                [
+                  { id: 'all', label: 'الكل' },
+                  { id: 'video', label: 'فيديو' },
+                  { id: 'image', label: 'صور/GIF' },
+                  { id: 'audio', label: 'صوت' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setBinFilter(tab.id)}
+                  className={`py-1 rounded text-center cursor-pointer ${
+                    binFilter === tab.id
+                      ? 'bg-[#1A2232] text-amber-400 font-semibold'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-2 max-h-60 lg:max-h-none">
+            {filteredBin.map((item) => {
+              const Icon =
+                item.kind === 'audio'
+                  ? Music
+                  : item.kind === 'gif'
+                    ? Sparkles
+                    : item.kind === 'image'
+                      ? ImageIcon
+                      : Film;
+
+              return (
+                <div
+                  key={item.id}
+                  className="p-2 rounded-lg bg-[#121722] border border-[#232B3A] space-y-1.5"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-7 h-7 rounded bg-[#182030] text-amber-400 flex items-center justify-center shrink-0">
+                      <Icon className="w-3.5 h-3.5" />
+                    </div>
+                    <div className="min-w-0 flex-1 text-start">
+                      <div className="text-[11px] font-semibold text-slate-100 truncate">
+                        <bdi dir="ltr">{item.originalName}</bdi>
+                      </div>
+                      <div className="text-[10px] text-slate-400 font-mono-tabular">
+                        <bdi dir="ltr">
+                          {item.kind === 'image'
+                            ? `${item.width || 0}×${item.height || 0}`
+                            : formatTimecode(item.durationSec).slice(3, 8)}
+                        </bdi>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => addAssetToTimeline(item, false)}
+                      className="flex-1 inline-flex items-center justify-center gap-1 py-1 px-2 rounded bg-[#1B2434] hover:bg-amber-500 hover:text-[#0B0E14] text-[11px] font-medium text-slate-200 transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>
+                        {item.kind === 'audio'
+                          ? 'إضافة للصوت A1'
+                          : item.kind === 'gif'
+                            ? 'إضافة كـ GIF (V2)'
+                            : 'إضافة للمسار V1'}
+                      </span>
+                    </button>
+
+                    {item.kind === 'image' && (
+                      <button
+                        type="button"
+                        onClick={() => addAssetToTimeline(item, true)}
+                        title="إضافة الصورة كملصق متحرك فوق الفيديو"
+                        className="py-1 px-2 rounded bg-[#141C2B] hover:bg-sky-500/20 border border-[#2A354B] text-[10px] text-sky-300 cursor-pointer shrink-0"
+                      >
+                        كملصق V2
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </aside>
+
+        {/* Column 2 (Center): Interactive Program Monitor */}
+        <section className="flex flex-col bg-[#080B10] min-w-0 min-h-[280px] border-b lg:border-b-0 border-[#232B3A]">
+          <div className="px-4 py-2 border-b border-[#1A212E] bg-[#0D121A] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-slate-200 flex items-center gap-1.5">
+              <Clapperboard className="w-4 h-4 text-amber-400" />
+              <span>شاشة العرض والتصميم المباشر</span>
+            </span>
+            <span className="text-[11px] text-slate-400 flex items-center gap-1">
+              <Move className="w-3.5 h-3.5 text-amber-400" />
+              <span>اسحب النص أو الـ GIF بالماوس لتغيير موقعه</span>
+            </span>
+          </div>
+
+          <div className="flex-1 min-h-0 flex items-center justify-center p-3 overflow-hidden">
+            <div
+              ref={stageRef}
+              dir="ltr"
+              className={`relative bg-black border border-[#273145] rounded-lg overflow-hidden shadow-xl select-none ${
+                resolution === 'vertical_1080'
+                  ? 'h-full max-h-[340px] aspect-[9/16]'
+                  : 'w-full max-w-[640px] aspect-video'
+              }`}
+            >
+              {/* Layer V1: Video or Image */}
+              {activeV1 && activeV1Media ? (
+                activeV1Media.kind === 'video' ? (
+                  <video
+                    ref={v1VideoRef}
+                    key={activeV1Media.id}
+                    src={`/api/media/${encodeURIComponent(activeV1Media.id)}/stream`}
+                    onLoadedData={(e) => {
+                      const vid = e.currentTarget;
+                      const desired = Math.max(0, playheadSec - activeV1.startSec + activeV1.sourceOffsetSec);
+                      vid.currentTime = desired;
+                      vid.volume = Math.max(0, Math.min(1, activeV1.volume));
+                      if (isPlaying) vid.play().catch(() => {});
+                    }}
+                    className="w-full h-full object-contain pointer-events-none"
+                    playsInline
+                  />
+                ) : (
+                  <img
+                    src={`/api/media/${encodeURIComponent(activeV1Media.id)}/stream`}
+                    alt={activeV1Media.originalName}
+                    className="w-full h-full object-contain pointer-events-none"
+                  />
+                )
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-xs text-slate-500">
+                  أضف صوراً أو فيديوهات إلى المسار V1
+                </div>
+              )}
+
+              {/* Layer V2: Animated GIFs & Movable Overlays */}
+              {activeOverlays.map((ov) => {
+                const media = mediaById.get(ov.mediaId);
+                if (!media) return null;
+                const elapsed = Math.max(0, playheadSec - ov.startSec);
+                const { dxPx, dyPx } = computePreviewMotionOffset(ov.motion, elapsed, ov.durationSec);
+                const isSel = selected?.track === 'v2' && selected.id === ov.id;
+                return (
+                  <div
+                    key={ov.id}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      setSelected({ track: 'v2', id: ov.id });
+                      setStageDrag({
+                        track: 'v2',
+                        id: ov.id,
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        origXPct: ov.xPct,
+                        origYPct: ov.yPct,
+                      });
+                    }}
+                    style={{
+                      left: `${ov.xPct}%`,
+                      top: `${ov.yPct}%`,
+                      width: `${ov.wPct}%`,
+                      transform: `translate(calc(-50% + ${dxPx}px), calc(-50% + ${dyPx}px))`,
+                    }}
+                    className={`absolute cursor-move rounded transition-shadow ${
+                      isSel ? 'ring-2 ring-sky-400 shadow-lg' : 'hover:ring-1 hover:ring-sky-300/60'
+                    }`}
+                  >
+                    <img
+                      src={`/api/media/${encodeURIComponent(media.id)}/stream`}
+                      alt={media.originalName}
+                      draggable={false}
+                      className="w-full h-auto rounded pointer-events-none select-none"
+                    />
+                  </div>
+                );
+              })}
+
+              {/* Layer T1: Movable Windows-Font Text Overlays */}
+              {activeTexts.map((txt) => {
+                const isSel = selected?.track === 't1' && selected.id === txt.id;
+                const stageW = stageRef.current?.clientWidth || 640;
+                const previewScale = stageW / 1280;
+                return (
+                  <div
+                    key={txt.id}
+                    dir="auto"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      setSelected({ track: 't1', id: txt.id });
+                      setStageDrag({
+                        track: 't1',
+                        id: txt.id,
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        origXPct: txt.xPct,
+                        origYPct: txt.yPct,
+                      });
+                    }}
+                    style={{
+                      left: `${txt.xPct}%`,
+                      top: `${txt.yPct}%`,
+                      transform: 'translate(-50%, -50%)',
+                      fontFamily: `"${txt.fontFamily}", "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif`,
+                      fontSize: `${Math.max(10, Math.round(txt.fontSize * previewScale))}px`,
+                      fontWeight: txt.bold ? 700 : 500,
+                      color: txt.color,
+                      backgroundColor: txt.hasBg ? `${txt.bgColor}CC` : 'transparent',
+                      textShadow: '0 2px 6px rgba(0,0,0,0.7)',
+                    }}
+                    className={`absolute px-3 py-1 rounded-md cursor-move whitespace-pre-wrap text-center max-w-[90%] leading-snug ${
+                      isSel ? 'ring-2 ring-amber-400' : 'hover:ring-1 hover:ring-amber-300/60'
+                    }`}
+                  >
+                    {txt.text || 'نص فارغ'}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Monitor Transport Controls (LTR) */}
+          <div
+            dir="ltr"
+            className="px-4 py-2 border-t border-[#1A212E] bg-[#0E131C] flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsPlaying((p) => !p)}
+                aria-label={isPlaying ? 'إيقاف مؤقت' : 'تشغيل المونتاج'}
+                className="w-8 h-8 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0E14] flex items-center justify-center cursor-pointer"
+              >
+                {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPlaying(false);
+                  setPlayheadSec(0);
+                }}
+                aria-label="العودة للبداية"
+                className="p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-[#1B2434] cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="font-mono-tabular text-xs bg-[#121722] border border-[#232B3A] px-3 py-1 rounded-md">
+              <span className="text-amber-400 font-semibold">{formatTimecode(playheadSec)}</span>
+              <span className="text-slate-500 mx-1.5">/</span>
+              <span className="text-slate-300">{formatTimecode(totalDurationSec)}</span>
+            </div>
+          </div>
+        </section>
+
+        {/* Column 3 (Left in RTL): Inspector & Export */}
+        <aside className="border-t lg:border-t-0 lg:border-s border-[#232B3A] bg-[#0E131C] flex flex-col min-h-0 lg:overflow-y-auto">
+          <div className="p-3.5 space-y-4 flex-1">
+            <div className="flex items-center justify-between border-b border-[#1E2636] pb-2.5">
+              <h2 className="text-xs font-bold text-slate-100">
+                {selectedT1
+                  ? 'خصائص النص وخطوط ويندوز'
+                  : selectedV2
+                    ? 'خصائص الـ GIF والحركة'
+                    : selectedV1
+                      ? 'خصائص المقطع / الصورة'
+                      : selectedA1
+                        ? 'خصائص الصوت'
+                        : 'خصائص العنصر'}
+              </h2>
+              {selected && (
+                <button
+                  type="button"
+                  onClick={deleteSelectedClip}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-rose-950/60 hover:bg-rose-900/70 text-[11px] text-rose-300 cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>حذف</span>
+                </button>
+              )}
+            </div>
+
+            {/* Text Inspector */}
+            {selectedT1 && (
+              <div className="space-y-3 text-xs">
+                <label className="block space-y-1">
+                  <span className="text-slate-300">النص المكتوب</span>
+                  <textarea
+                    rows={2}
+                    value={selectedT1.text}
+                    onChange={(e) =>
+                      setTextClips((p) =>
+                        p.map((t) => (t.id === selectedT1.id ? { ...t, text: e.target.value } : t))
+                      )
+                    }
+                    className="w-full bg-[#121722] border border-[#232B3A] rounded-lg px-2.5 py-1.5 text-slate-100 focus:outline-none focus:border-amber-500"
+                  />
+                </label>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-300">نوع الخط (خطوط ويندوز)</span>
+                    {'queryLocalFonts' in window && !localFontsLoaded && (
+                      <button
+                        type="button"
+                        onClick={handleLoadBrowserLocalFonts}
+                        className="text-[11px] text-amber-400 hover:underline cursor-pointer"
+                      >
+                        جلب كل خطوط جهازي
+                      </button>
+                    )}
+                  </div>
+                  <select
+                    dir="rtl"
+                    aria-label="اختيار نوع الخط"
+                    value={selectedT1.fontFamily}
+                    onChange={(e) =>
+                      setTextClips((p) =>
+                        p.map((t) =>
+                          t.id === selectedT1.id ? { ...t, fontFamily: e.target.value } : t
+                        )
+                      )
+                    }
+                    className="w-full bg-[#121722] border border-[#232B3A] rounded-lg px-2.5 py-1.5 text-xs text-slate-100 text-start focus:outline-none focus:border-amber-500"
+                  >
+                    {fonts.map((f) => (
+                      <option key={f.family} value={f.family}>
+                        {f.family}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex justify-between">
+                    <span className="text-slate-300">حجم الخط</span>
+                    <span className="font-mono-tabular text-amber-400">{selectedT1.fontSize}px</span>
+                  </div>
+                  <input
+                    type="range"
+                    dir="ltr"
+                    min={18}
+                    max={120}
+                    value={selectedT1.fontSize}
+                    onChange={(e) =>
+                      setTextClips((p) =>
+                        p.map((t) =>
+                          t.id === selectedT1.id ? { ...t, fontSize: Number(e.target.value) } : t
+                        )
+                      )
+                    }
+                    className="studio-range w-full"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="flex items-center justify-between bg-[#121722] border border-[#232B3A] rounded-lg px-2.5 py-1.5">
+                    <span className="text-slate-300">لون النص</span>
+                    <input
+                      type="color"
+                      value={selectedT1.color}
+                      onChange={(e) =>
+                        setTextClips((p) =>
+                          p.map((t) =>
+                            t.id === selectedT1.id ? { ...t, color: e.target.value } : t
+                          )
+                        )
+                      }
+                      className="w-6 h-6 rounded bg-transparent border-0 cursor-pointer"
+                    />
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTextClips((p) =>
+                        p.map((t) => (t.id === selectedT1.id ? { ...t, bold: !t.bold } : t))
+                      )
+                    }
+                    className={`rounded-lg border px-2.5 py-1.5 font-bold cursor-pointer ${
+                      selectedT1.bold
+                        ? 'bg-amber-500/20 border-amber-500/60 text-amber-300'
+                        : 'bg-[#121722] border-[#232B3A] text-slate-400'
+                    }`}
+                  >
+                    خط عريض (B)
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between bg-[#121722] border border-[#232B3A] rounded-lg px-2.5 py-1.5">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={selectedT1.hasBg}
+                      onChange={(e) =>
+                        setTextClips((p) =>
+                          p.map((t) =>
+                            t.id === selectedT1.id ? { ...t, hasBg: e.target.checked } : t
+                          )
+                        )
+                      }
+                      className="accent-amber-500"
+                    />
+                    <span className="text-slate-300">خلفية للنص</span>
+                  </label>
+                  {selectedT1.hasBg && (
+                    <input
+                      type="color"
+                      value={selectedT1.bgColor}
+                      onChange={(e) =>
+                        setTextClips((p) =>
+                          p.map((t) =>
+                            t.id === selectedT1.id ? { ...t, bgColor: e.target.value } : t
+                          )
+                        )
+                      }
+                      className="w-6 h-6 rounded bg-transparent border-0 cursor-pointer"
+                    />
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-400">وقت البدء (ث)</span>
+                    <input
+                      type="number"
+                      dir="ltr"
+                      min={0}
+                      step={0.1}
+                      value={selectedT1.startSec}
+                      onChange={(e) =>
+                        setTextClips((p) =>
+                          p.map((t) =>
+                            t.id === selectedT1.id
+                              ? { ...t, startSec: Math.max(0, Number(e.target.value) || 0) }
+                              : t
+                          )
+                        )
+                      }
+                      className="w-full bg-[#121722] border border-[#232B3A] rounded px-2 py-1 font-mono-tabular text-slate-100"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-400">المدة (ث)</span>
+                    <input
+                      type="number"
+                      dir="ltr"
+                      min={0.3}
+                      step={0.1}
+                      value={selectedT1.durationSec}
+                      onChange={(e) =>
+                        setTextClips((p) =>
+                          p.map((t) =>
+                            t.id === selectedT1.id
+                              ? { ...t, durationSec: Math.max(0.3, Number(e.target.value) || 1) }
+                              : t
+                          )
+                        )
+                      }
+                      className="w-full bg-[#121722] border border-[#232B3A] rounded px-2 py-1 font-mono-tabular text-slate-100"
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {/* Overlay GIF Inspector */}
+            {selectedV2 && (
+              <div className="space-y-3 text-xs">
+                <div className="space-y-1">
+                  <div className="flex justify-between">
+                    <span className="text-slate-300">الحجم على الشاشة</span>
+                    <span className="font-mono-tabular text-sky-400">{selectedV2.wPct}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    dir="ltr"
+                    min={8}
+                    max={80}
+                    value={selectedV2.wPct}
+                    onChange={(e) =>
+                      setV2Overlays((p) =>
+                        p.map((ov) =>
+                          ov.id === selectedV2.id ? { ...ov, wPct: Number(e.target.value) } : ov
+                        )
+                      )
+                    }
+                    className="studio-range w-full"
+                  />
+                </div>
+
+                <label className="block space-y-1">
+                  <span className="text-slate-300">حركة العنصر</span>
+                  <select
+                    dir="rtl"
+                    value={selectedV2.motion}
+                    onChange={(e) =>
+                      setV2Overlays((p) =>
+                        p.map((ov) =>
+                          ov.id === selectedV2.id
+                            ? { ...ov, motion: e.target.value as OverlayMotion }
+                            : ov
+                        )
+                      )
+                    }
+                    className="w-full bg-[#121722] border border-[#232B3A] rounded-lg px-2.5 py-1.5 text-slate-100 text-start"
+                  >
+                    <option value="static">ثابت في موضعه</option>
+                    <option value="float">طفو ناعم للأعلى والأسفل</option>
+                    <option value="bounce">حركة ارتداد حيوية</option>
+                    <option value="slide_lr">تحرك من اليسار لليمين</option>
+                    <option value="slide_rl">تحرك من اليمين لليسار</option>
+                  </select>
+                </label>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-400">وقت البدء (ث)</span>
+                    <input
+                      type="number"
+                      dir="ltr"
+                      min={0}
+                      step={0.1}
+                      value={selectedV2.startSec}
+                      onChange={(e) =>
+                        setV2Overlays((p) =>
+                          p.map((ov) =>
+                            ov.id === selectedV2.id
+                              ? { ...ov, startSec: Math.max(0, Number(e.target.value) || 0) }
+                              : ov
+                          )
+                        )
+                      }
+                      className="w-full bg-[#121722] border border-[#232B3A] rounded px-2 py-1 font-mono-tabular text-slate-100"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-400">المدة (ث)</span>
+                    <input
+                      type="number"
+                      dir="ltr"
+                      min={0.3}
+                      step={0.1}
+                      value={selectedV2.durationSec}
+                      onChange={(e) =>
+                        setV2Overlays((p) =>
+                          p.map((ov) =>
+                            ov.id === selectedV2.id
+                              ? { ...ov, durationSec: Math.max(0.3, Number(e.target.value) || 1) }
+                              : ov
+                          )
+                        )
+                      }
+                      className="w-full bg-[#121722] border border-[#232B3A] rounded px-2 py-1 font-mono-tabular text-slate-100"
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {/* V1 Visual Clip Inspector */}
+            {selectedV1 && (
+              <div className="space-y-3 text-xs">
+                <div className="p-2 rounded bg-[#121722] border border-[#232B3A] text-slate-200 truncate">
+                  <bdi dir="ltr">{mediaById.get(selectedV1.mediaId)?.originalName}</bdi>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-400">وقت البدء (ث)</span>
+                    <input
+                      type="number"
+                      dir="ltr"
+                      min={0}
+                      step={0.1}
+                      value={selectedV1.startSec}
+                      onChange={(e) =>
+                        setV1Clips((p) =>
+                          p.map((c) =>
+                            c.id === selectedV1.id
+                              ? { ...c, startSec: Math.max(0, Number(e.target.value) || 0) }
+                              : c
+                          )
+                        )
+                      }
+                      className="w-full bg-[#121722] border border-[#232B3A] rounded px-2 py-1 font-mono-tabular text-slate-100"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-400">مدة العرض (ث)</span>
+                    <input
+                      type="number"
+                      dir="ltr"
+                      min={0.3}
+                      step={0.1}
+                      value={selectedV1.durationSec}
+                      onChange={(e) =>
+                        setV1Clips((p) =>
+                          p.map((c) =>
+                            c.id === selectedV1.id
+                              ? { ...c, durationSec: Math.max(0.3, Number(e.target.value) || 1) }
+                              : c
+                          )
+                        )
+                      }
+                      className="w-full bg-[#121722] border border-[#232B3A] rounded px-2 py-1 font-mono-tabular text-slate-100"
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {/* A1 Audio Clip Inspector */}
+            {selectedA1 && (
+              <div className="space-y-3 text-xs">
+                <div className="p-2 rounded bg-[#121722] border border-[#232B3A] text-slate-200 truncate">
+                  <bdi dir="ltr">{mediaById.get(selectedA1.mediaId)?.originalName}</bdi>
+                </div>
+                <div className="space-y-1">
+                  <div className="flex justify-between">
+                    <span className="text-slate-300">مستوى الصوت</span>
+                    <span className="font-mono-tabular text-violet-300">
+                      {Math.round(selectedA1.volume * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    dir="ltr"
+                    min={0}
+                    max={2}
+                    step={0.05}
+                    value={selectedA1.volume}
+                    onChange={(e) =>
+                      setA1Clips((p) =>
+                        p.map((a) =>
+                          a.id === selectedA1.id ? { ...a, volume: Number(e.target.value) } : a
+                        )
+                      )
+                    }
+                    className="studio-range w-full"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-400">وقت البدء (ث)</span>
+                    <input
+                      type="number"
+                      dir="ltr"
+                      min={0}
+                      step={0.1}
+                      value={selectedA1.startSec}
+                      onChange={(e) =>
+                        setA1Clips((p) =>
+                          p.map((a) =>
+                            a.id === selectedA1.id
+                              ? { ...a, startSec: Math.max(0, Number(e.target.value) || 0) }
+                              : a
+                          )
+                        )
+                      }
+                      className="w-full bg-[#121722] border border-[#232B3A] rounded px-2 py-1 font-mono-tabular text-slate-100"
+                    />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-400">المدة (ث)</span>
+                    <input
+                      type="number"
+                      dir="ltr"
+                      min={0.3}
+                      step={0.1}
+                      value={selectedA1.durationSec}
+                      onChange={(e) =>
+                        setA1Clips((p) =>
+                          p.map((a) =>
+                            a.id === selectedA1.id
+                              ? { ...a, durationSec: Math.max(0.3, Number(e.target.value) || 1) }
+                              : a
+                          )
+                        )
+                      }
+                      className="w-full bg-[#121722] border border-[#232B3A] rounded px-2 py-1 font-mono-tabular text-slate-100"
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+
+            {!selected && (
+              <p className="text-xs text-slate-400">
+                اختر أي نص أو صورة أو GIF أو صوت من الشريط بالأسفل لتعديل خصائصه أو تحريكه.
+              </p>
+            )}
+
+            {/* Export Settings */}
+            <div className="pt-3 border-t border-[#1E2636] space-y-2.5 text-xs">
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1">
+                  <span className="text-[11px] text-slate-400">الدقة</span>
+                  <select
+                    dir="rtl"
+                    value={resolution}
+                    onChange={(e) =>
+                      setResolution(e.target.value as '1080p' | '720p' | 'vertical_1080')
+                    }
+                    className="w-full bg-[#121722] border border-[#232B3A] rounded px-2 py-1.5 text-slate-100 text-start"
+                  >
+                    <option value="720p">HD 720p (16:9)</option>
+                    <option value="1080p">Full HD 1080p</option>
+                    <option value="vertical_1080">عمودي 9:16 (ريلز)</option>
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="text-[11px] text-slate-400">الصيغة</span>
+                  <select
+                    dir="rtl"
+                    value={targetFormat}
+                    onChange={(e) => setTargetFormat(e.target.value)}
+                    className="w-full bg-[#121722] border border-[#232B3A] rounded px-2 py-1.5 text-slate-100 text-start"
+                  >
+                    <option value="mp4">MP4</option>
+                    <option value="mkv">MKV</option>
+                    <option value="mov">MOV</option>
+                    <option value="webm">WebM</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1">
+                  <span className="text-[11px] text-slate-400">الجودة (CRF {crf})</span>
+                  <input
+                    type="range"
+                    dir="ltr"
+                    min={10}
+                    max={32}
+                    value={crf}
+                    onChange={(e) => setCrf(Number(e.target.value))}
+                    className="studio-range w-full mt-1.5"
+                  />
+                </label>
+
+                <label className="space-y-1">
+                  <span className="text-[11px] text-slate-400">السرعة</span>
+                  <select
+                    dir="rtl"
+                    value={preset}
+                    onChange={(e) => setPreset(e.target.value as EncodingSpeedPreset)}
+                    className="w-full bg-[#121722] border border-[#232B3A] rounded px-2 py-1.5 text-slate-100 text-start"
+                  >
+                    <option value="ultrafast">أقصى سرعة</option>
+                    <option value="veryfast">سريع جداً</option>
+                    <option value="fast">جودة أعلى</option>
+                  </select>
+                </label>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleExportCompose}
+                disabled={
+                  isSubmitting ||
+                  (v1Clips.length === 0 &&
+                    v2Overlays.length === 0 &&
+                    textClips.length === 0 &&
+                    a1Clips.length === 0)
+                }
+                className="w-full py-2.5 px-4 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:bg-slate-700 disabled:text-slate-400 text-[#0B0E14] text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>{isSubmitting ? 'جاري التجهيز...' : 'تصدير المونتاج النهائي'}</span>
+              </button>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      {/* Bottom Multi-Track Premiere Timeline (with Mouse-Wheel Zoom!) */}
+      <section
+        aria-label="الشريط الزمني متعدد المسارات"
+        className="border-t border-[#232B3A] bg-[#0C1018] shrink-0"
+      >
+        <div className="px-4 py-1.5 border-b border-[#1A212E] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-3">
+            <span className="font-semibold text-slate-200">الشريط الزمني متعدد المسارات</span>
+            <span className="text-[11px] text-slate-400 hidden sm:inline">
+              عجلة الماوس للتمرير · Shift + عجلة للتحرك يمين/شمال · Ctrl + عجلة للتكبير حتى دقة المللي ثانية · S لقص المقطع تحت المؤشر
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={splitSelectedAtPlayhead}
+              disabled={playheadSec <= 0 || !(selected || v1Clips.some((c) => playheadSec > c.startSec && playheadSec < c.startSec + c.durationSec) || v2Overlays.some((c) => playheadSec > c.startSec && playheadSec < c.startSec + c.durationSec) || a1Clips.some((c) => playheadSec > c.startSec && playheadSec < c.startSec + c.durationSec) || textClips.some((c) => playheadSec > c.startSec && playheadSec < c.startSec + c.durationSec))}
+              title="تقسيم العنصر المحدد عند مؤشر التشغيل (S)"
+              className="inline-flex items-center gap-1 rounded bg-rose-500/15 border border-rose-500/40 px-2 py-1 text-[11px] text-rose-200 hover:bg-rose-500/25 disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <Scissors className="w-3.5 h-3.5" /> قص عند المؤشر
+            </button>
+          <div dir="ltr" className="inline-flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setPxPerSec((p) => Math.max(8, Math.round(p / 1.35)))}
+              aria-label="تصغير المسار"
+              className="p-1 rounded bg-[#141A26] hover:bg-[#1E2738] border border-[#232B3A] text-slate-300 cursor-pointer"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <span className="font-mono-tabular text-[11px] text-amber-400 w-16 text-center">
+              {pxPerSec >= 1000 ? `${(1000 / pxPerSec).toFixed(2)} ms/px` : `${Math.round(pxPerSec)} px/s`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPxPerSec((p) => Math.min(4000, Math.round(p * 1.35)))}
+              aria-label="تكبير المسار"
+              className="p-1 rounded bg-[#141A26] hover:bg-[#1E2738] border border-[#232B3A] text-slate-300 cursor-pointer"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          </div>
+        </div>
+
+        <div className="flex">
+          {/* Pinned Track Labels (Right side in RTL) */}
+          <div className="w-24 sm:w-28 shrink-0 border-e border-[#232B3A] bg-[#0E131C] select-none">
+            <div className="h-6 border-b border-[#1A212E] text-[10px] text-slate-500 flex items-center justify-center">
+              الزمن
+            </div>
+            <div className="h-9 border-b border-[#1A212E] px-2 flex items-center gap-1.5 text-[11px] font-medium text-amber-300">
+              <Type className="w-3.5 h-3.5 shrink-0" />
+              <span>T1 نصوص</span>
+            </div>
+            <div className="h-9 border-b border-[#1A212E] px-2 flex items-center gap-1.5 text-[11px] font-medium text-sky-300">
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span>V2 GIF</span>
+            </div>
+            <div className="h-10 border-b border-[#1A212E] px-2 flex items-center gap-1.5 text-[11px] font-medium text-emerald-300">
+              <Film className="w-3.5 h-3.5 shrink-0" />
+              <span>V1 مرئي</span>
+            </div>
+            <div className="h-9 px-2 flex items-center gap-1.5 text-[11px] font-medium text-violet-300">
+              <Music className="w-3.5 h-3.5 shrink-0" />
+              <span>A1 صوت</span>
+            </div>
+          </div>
+
+          {/* Scrollable LTR Multi-Track Axis */}
+          <div
+            ref={timelineScrollRef}
+            dir="ltr"
+            data-testid="premiere-timeline-scroll"
+            className="flex-1 overflow-x-auto select-none bg-[#080B10]"
+          >
+            <div style={{ width: `${trackWidthPx}px` }} className="relative">
+              {/* Time Ruler */}
+              <div
+                onPointerDown={(e) => {
+                  const wrap = timelineScrollRef.current;
+                  if (!wrap) return;
+                  const rect = wrap.getBoundingClientRect();
+                  const x = e.clientX - rect.left + wrap.scrollLeft;
+                  setPlayheadSec(Math.max(0, Math.min(totalDurationSec, Number((x / pxPerSec).toFixed(3)))));
+                  setTimelineDrag({
+                    track: 'v1',
+                    id: 'playhead',
+                    mode: 'playhead',
+                    startClientX: e.clientX,
+                    origStartSec: 0,
+                    origDurationSec: 0,
+                  });
+                }}
+                className="relative h-6 border-b border-[#1A212E] bg-[#0B0E14] cursor-ew-resize"
+              >
+                {rulerTicks.map((t) => (
+                  <div
+                    key={t}
+                    style={{ left: `${t * pxPerSec}px` }}
+                    className="absolute top-0 bottom-0 border-l border-[#232B3A] pl-1 text-[10px] font-mono-tabular text-slate-400 flex items-center pointer-events-none"
+                  >
+                    {rulerStepSec < 0.01 ? `${(t * 1000).toFixed(0)}ms` : `${t.toFixed(rulerStepSec < 1 ? (rulerStepSec < 0.1 ? 2 : 1) : 0)}s`}
+                  </div>
+                ))}
+              </div>
+
+              {/* Track T1: Text Clips */}
+              <div className="relative h-9 border-b border-[#1A212E]">
+                {textClips.map((txt) => {
+                  const isSel = selected?.track === 't1' && selected.id === txt.id;
+                  return (
+                    <div
+                      key={txt.id}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        setSelected({ track: 't1', id: txt.id });
+                        setTimelineDrag({
+                          track: 't1',
+                          id: txt.id,
+                          mode: 'move',
+                          startClientX: e.clientX,
+                          origStartSec: txt.startSec,
+                          origDurationSec: txt.durationSec,
+                        });
+                      }}
+                      style={{
+                        left: `${txt.startSec * pxPerSec}px`,
+                        width: `${Math.max(24, txt.durationSec * pxPerSec)}px`,
+                      }}
+                      className={`absolute top-1 bottom-1 rounded px-2 flex items-center justify-between text-[11px] truncate cursor-grab active:cursor-grabbing ${
+                        isSel
+                          ? 'bg-amber-500/35 border border-amber-400 text-amber-100'
+                          : 'bg-amber-500/20 border border-amber-500/40 text-amber-200'
+                      }`}
+                    >
+                      <span dir="auto" className="truncate pr-2">
+                        {txt.text || 'نص'}
+                      </span>
+                      <div
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          setSelected({ track: 't1', id: txt.id });
+                          setTimelineDrag({
+                            track: 't1',
+                            id: txt.id,
+                            mode: 'resize',
+                            startClientX: e.clientX,
+                            origStartSec: txt.startSec,
+                            origDurationSec: txt.durationSec,
+                          });
+                        }}
+                        className="absolute right-0 inset-y-0 w-2 cursor-ew-resize bg-amber-400/50 hover:bg-amber-300 rounded-r"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Track V2: GIF & Overlay Clips */}
+              <div className="relative h-9 border-b border-[#1A212E]">
+                {v2Overlays.map((ov) => {
+                  const media = mediaById.get(ov.mediaId);
+                  const isSel = selected?.track === 'v2' && selected.id === ov.id;
+                  return (
+                    <div
+                      key={ov.id}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        setSelected({ track: 'v2', id: ov.id });
+                        setTimelineDrag({
+                          track: 'v2',
+                          id: ov.id,
+                          mode: 'move',
+                          startClientX: e.clientX,
+                          origStartSec: ov.startSec,
+                          origDurationSec: ov.durationSec,
+                        });
+                      }}
+                      style={{
+                        left: `${ov.startSec * pxPerSec}px`,
+                        width: `${Math.max(24, ov.durationSec * pxPerSec)}px`,
+                      }}
+                      className={`absolute top-1 bottom-1 rounded px-2 flex items-center text-[11px] truncate cursor-grab active:cursor-grabbing ${
+                        isSel
+                          ? 'bg-sky-500/35 border border-sky-400 text-sky-100'
+                          : 'bg-sky-500/20 border border-sky-500/40 text-sky-200'
+                      }`}
+                    >
+                      <span className="truncate pr-2">{media?.originalName || 'GIF'}</span>
+                      <div
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          setSelected({ track: 'v2', id: ov.id });
+                          setTimelineDrag({
+                            track: 'v2',
+                            id: ov.id,
+                            mode: 'resize',
+                            startClientX: e.clientX,
+                            origStartSec: ov.startSec,
+                            origDurationSec: ov.durationSec,
+                          });
+                        }}
+                        className="absolute right-0 inset-y-0 w-2 cursor-ew-resize bg-sky-400/50 hover:bg-sky-300 rounded-r"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Track V1: Video & Images */}
+              <div className="relative h-10 border-b border-[#1A212E]">
+                {v1Clips.map((clip) => {
+                  const media = mediaById.get(clip.mediaId);
+                  const isSel = selected?.track === 'v1' && selected.id === clip.id;
+                  return (
+                    <div
+                      key={clip.id}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        setSelected({ track: 'v1', id: clip.id });
+                        setTimelineDrag({
+                          track: 'v1',
+                          id: clip.id,
+                          mode: 'move',
+                          startClientX: e.clientX,
+                          origStartSec: clip.startSec,
+                          origDurationSec: clip.durationSec,
+                        });
+                      }}
+                      style={{
+                        left: `${clip.startSec * pxPerSec}px`,
+                        width: `${Math.max(24, clip.durationSec * pxPerSec)}px`,
+                      }}
+                      className={`absolute top-1 bottom-1 rounded px-2 flex items-center text-[11px] truncate cursor-grab active:cursor-grabbing ${
+                        isSel
+                          ? 'bg-emerald-500/35 border border-emerald-400 text-emerald-100'
+                          : 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-200'
+                      }`}
+                    >
+                      <span className="truncate pr-2">{media?.originalName || 'مرئي'}</span>
+                      <div
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          setSelected({ track: 'v1', id: clip.id });
+                          setTimelineDrag({
+                            track: 'v1',
+                            id: clip.id,
+                            mode: 'resize',
+                            startClientX: e.clientX,
+                            origStartSec: clip.startSec,
+                            origDurationSec: clip.durationSec,
+                          });
+                        }}
+                        className="absolute right-0 inset-y-0 w-2 cursor-ew-resize bg-emerald-400/50 hover:bg-emerald-300 rounded-r"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Track A1: Audio */}
+              <div className="relative h-9">
+                {a1Clips.map((aud) => {
+                  const media = mediaById.get(aud.mediaId);
+                  const isSel = selected?.track === 'a1' && selected.id === aud.id;
+                  return (
+                    <div
+                      key={aud.id}
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        setSelected({ track: 'a1', id: aud.id });
+                        setTimelineDrag({
+                          track: 'a1',
+                          id: aud.id,
+                          mode: 'move',
+                          startClientX: e.clientX,
+                          origStartSec: aud.startSec,
+                          origDurationSec: aud.durationSec,
+                        });
+                      }}
+                      style={{
+                        left: `${aud.startSec * pxPerSec}px`,
+                        width: `${Math.max(24, aud.durationSec * pxPerSec)}px`,
+                      }}
+                      className={`absolute top-1 bottom-1 rounded px-2 flex items-center text-[11px] truncate cursor-grab active:cursor-grabbing ${
+                        isSel
+                          ? 'bg-violet-500/35 border border-violet-400 text-violet-100'
+                          : 'bg-violet-500/20 border border-violet-500/40 text-violet-200'
+                      }`}
+                    >
+                      <span className="truncate pr-2">{media?.originalName || 'صوت'}</span>
+                      <div
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          setSelected({ track: 'a1', id: aud.id });
+                          setTimelineDrag({
+                            track: 'a1',
+                            id: aud.id,
+                            mode: 'resize',
+                            startClientX: e.clientX,
+                            origStartSec: aud.startSec,
+                            origDurationSec: aud.durationSec,
+                          });
+                        }}
+                        className="absolute right-0 inset-y-0 w-2 cursor-ew-resize bg-violet-400/50 hover:bg-violet-300 rounded-r"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Global Vertical Playhead Line */}
+              <div
+                style={{ left: `${playheadSec * pxPerSec}px` }}
+                className="absolute top-0 bottom-0 w-0.5 bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.85)] pointer-events-none z-30"
+              >
+                <div className="w-2.5 h-2.5 bg-rose-500 rotate-45 -translate-x-1/2" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+};

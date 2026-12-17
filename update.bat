@@ -67,5 +67,7 @@ if "%NEED_INSTALL%"=="1" (
 echo.
 echo [3/3] Update complete.
 echo Start the app with run.bat.
-pause
+echo.
+echo Press ENTER to close this window.
+pause >nul
 endlocal

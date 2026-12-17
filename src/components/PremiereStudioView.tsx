@@ -223,6 +223,14 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     });
   };
   const savedTimelineScrollLeft = useRef<number>(readSavedTimeline('scrollLeft', 0));
+  const scrollSaveTimeoutRef = useRef<number | null>(null);
+  const persistTimelineScrollLeft = useCallback((scrollLeft: number) => {
+    try {
+      const raw = localStorage.getItem(TIMELINE_STORAGE_KEY);
+      const saved = raw ? JSON.parse(raw) as Record<string, unknown> : {};
+      localStorage.setItem(TIMELINE_STORAGE_KEY, JSON.stringify({ ...saved, scrollLeft }));
+    } catch {}
+  }, []);
   type TimelineSnapshot = {
     v1Clips: ComposeVisualClip[];
     v2Overlays: ComposeOverlayClip[];
@@ -328,6 +336,14 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [undoTimeline, redoTimeline, selectedIds, v1Clips, v2Overlays, textClips, a1Clips]);
+
+  useEffect(() => () => {
+    if (scrollSaveTimeoutRef.current !== null) {
+      window.clearTimeout(scrollSaveTimeoutRef.current);
+      scrollSaveTimeoutRef.current = null;
+      persistTimelineScrollLeft(savedTimelineScrollLeft.current);
+    }
+  }, [persistTimelineScrollLeft]);
 
   // Restore the horizontal timeline position after its scroll container is mounted.
   useEffect(() => {
@@ -2290,11 +2306,13 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             onScroll={(e) => {
               const scrollLeft = e.currentTarget.scrollLeft;
               savedTimelineScrollLeft.current = scrollLeft;
-              try {
-                const raw = localStorage.getItem(TIMELINE_STORAGE_KEY);
-                const saved = raw ? JSON.parse(raw) as Record<string, unknown> : {};
-                localStorage.setItem(TIMELINE_STORAGE_KEY, JSON.stringify({ ...saved, scrollLeft }));
-              } catch {}
+              if (scrollSaveTimeoutRef.current !== null) {
+                window.clearTimeout(scrollSaveTimeoutRef.current);
+              }
+              scrollSaveTimeoutRef.current = window.setTimeout(() => {
+                scrollSaveTimeoutRef.current = null;
+                persistTimelineScrollLeft(scrollLeft);
+              }, 180);
             }}
             onWheel={(e) => {
               if (e.ctrlKey) {

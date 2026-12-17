@@ -1475,7 +1475,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                       textShadow: '0 2px 6px rgba(0,0,0,0.7)',
                       textAlign: txt.textAlign || 'center',
                     }}
-                    className={`absolute px-3 py-1 rounded-md cursor-move whitespace-pre-wrap text-center max-w-[90%] leading-snug ${
+                    className={`absolute px-3 py-1 rounded-md cursor-move whitespace-pre text-center max-w-none leading-snug ${
                       isSel ? 'ring-2 ring-amber-400' : 'hover:ring-1 hover:ring-amber-300/60'
                     }`}
                   >

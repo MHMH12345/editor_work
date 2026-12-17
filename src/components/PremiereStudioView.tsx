@@ -490,8 +490,10 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     }
   }, [activeV1, activeV1Media, playheadSec, isPlaying]);
 
-  // Sync A1 audio robustly, including the first play before media metadata is ready.
+  // Sync A1 audio without restarting metadata loading on every animation frame.
   useEffect(() => {
+    const pendingMetadata: Array<{ element: HTMLAudioElement; handler: () => void }> = [];
+
     for (const aud of a1Clips) {
       const el = audioRefsMap.current.get(aud.id);
       if (!el) continue;
@@ -501,6 +503,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
         if (!el.paused) el.pause();
         continue;
       }
+
       const syncAndPlay = () => {
         const desired = Math.max(0, playheadSec - aud.startSec + aud.sourceOffsetSec);
         if (Number.isFinite(desired) && Math.abs(el.currentTime - desired) > 0.3) {
@@ -508,17 +511,25 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
         }
         if (el.paused) void el.play().catch(() => {});
       };
+
       if (el.readyState >= HTMLMediaElement.HAVE_METADATA) {
         syncAndPlay();
       } else {
         const onReady = () => {
-          el.removeEventListener('loadedmetadata', onReady);
           if (isPlaying) syncAndPlay();
         };
+        pendingMetadata.push({ element: el, handler: onReady });
         el.addEventListener('loadedmetadata', onReady, { once: true });
-        el.load();
+        // The audio element owns its src/preload lifecycle. Calling load() here
+        // on every playhead tick repeatedly resets that load before metadata arrives.
       }
     }
+
+    return () => {
+      for (const { element, handler } of pendingMetadata) {
+        element.removeEventListener('loadedmetadata', handler);
+      }
+    };
   }, [a1Clips, playheadSec, isPlaying]);
 
   // Mouse wheel zoom uses the same centered zoom controller as the buttons.
@@ -574,6 +585,18 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
 
   const safeSnapInterval = Math.max(0.01, Number(snapInterval) || 0.5);
   const snapTime = (value: number) => snapEnabled ? Math.max(0, Math.round(value / safeSnapInterval) * safeSnapInterval) : Math.max(0, value);
+
+  // Return the exact selection that the drag should move, including the item
+  // being added by Ctrl/Shift-click in this same pointer event.
+  const updateDragSelection = (id: string, additive: boolean): string[] => {
+    const next = additive
+      ? selectedIds.includes(id)
+        ? selectedIds.filter((itemId) => itemId !== id)
+        : [...selectedIds, id]
+      : [id];
+    setSelectedIds(next);
+    return next.includes(id) ? next : [id];
+  };
 
   const moveSelectedClipsVertically = (direction: -1 | 1) => {
     if (!selected) return;
@@ -2176,9 +2199,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         setSelected({ track: 't1', id: txt.id });
-                        setSelectedIds((prev) => (e.ctrlKey || e.metaKey || e.shiftKey)
-                          ? (prev.includes(txt.id) ? prev.filter((itemId) => itemId !== txt.id) : [...prev, txt.id])
-                          : [txt.id]);
+                        const groupIds = updateDragSelection(txt.id, e.ctrlKey || e.metaKey || e.shiftKey);
                         setTimelineDrag({
                           track: 't1',
                           id: txt.id,
@@ -2186,7 +2207,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                           startClientX: e.clientX,
                           origStartSec: txt.startSec,
                           origDurationSec: txt.durationSec,
-                          groupIds: selectedIds.includes(txt.id) ? selectedIds : [txt.id],
+                          groupIds,
                         });
                       }}
                       style={{
@@ -2233,9 +2254,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         setSelected({ track: 'v2', id: ov.id });
-                        setSelectedIds((prev) => (e.ctrlKey || e.metaKey || e.shiftKey)
-                          ? (prev.includes(ov.id) ? prev.filter((itemId) => itemId !== ov.id) : [...prev, ov.id])
-                          : [ov.id]);
+                        const groupIds = updateDragSelection(ov.id, e.ctrlKey || e.metaKey || e.shiftKey);
                         setTimelineDrag({
                           track: 'v2',
                           id: ov.id,
@@ -2243,7 +2262,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                           startClientX: e.clientX,
                           origStartSec: ov.startSec,
                           origDurationSec: ov.durationSec,
-                          groupIds: selectedIds.includes(ov.id) ? selectedIds : [ov.id],
+                          groupIds,
                         });
                       }}
                       style={{
@@ -2284,9 +2303,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         setSelected({ track: 'v1', id: clip.id });
-                        setSelectedIds((prev) => (e.ctrlKey || e.metaKey || e.shiftKey)
-                          ? (prev.includes(clip.id) ? prev.filter((itemId) => itemId !== clip.id) : [...prev, clip.id])
-                          : [clip.id]);
+                        const groupIds = updateDragSelection(clip.id, e.ctrlKey || e.metaKey || e.shiftKey);
                         setTimelineDrag({
                           track: 'v1',
                           id: clip.id,
@@ -2294,7 +2311,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                           startClientX: e.clientX,
                           origStartSec: clip.startSec,
                           origDurationSec: clip.durationSec,
-                          groupIds: selectedIds.includes(clip.id) ? selectedIds : [clip.id],
+                          groupIds,
                         });
                       }}
                       style={{
@@ -2339,9 +2356,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         setSelected({ track: 'a1', id: aud.id });
-                        setSelectedIds((prev) => (e.ctrlKey || e.metaKey || e.shiftKey)
-                          ? (prev.includes(aud.id) ? prev.filter((itemId) => itemId !== aud.id) : [...prev, aud.id])
-                          : [aud.id]);
+                        const groupIds = updateDragSelection(aud.id, e.ctrlKey || e.metaKey || e.shiftKey);
                         setTimelineDrag({
                           track: 'a1',
                           id: aud.id,
@@ -2349,7 +2364,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                           startClientX: e.clientX,
                           origStartSec: aud.startSec,
                           origDurationSec: aud.durationSec,
-                          groupIds: selectedIds.includes(aud.id) ? selectedIds : [aud.id],
+                          groupIds,
                         });
                       }}
                       style={{

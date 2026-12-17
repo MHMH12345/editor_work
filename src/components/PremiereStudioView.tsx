@@ -191,6 +191,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
   const [a1Clips, setA1Clips] = useState<ComposeAudioClip[]>(() => readSavedTimeline('a1Clips', []));
 
   const [selected, setSelected] = useState<SelectedRef>(() => readSavedTimeline('selected', null));
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [playheadSec, setPlayheadSec] = useState(() => readSavedTimeline('playheadSec', 0));
   const [isPlaying, setIsPlaying] = useState(false);
   const [pxPerSec, setPxPerSec] = useState(() => readSavedTimeline('pxPerSec', 48));
@@ -272,13 +273,19 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       const typing = !!target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
-      if (typing || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (typing) return;
+      if ((event.key === 'Delete' || event.key === 'Backspace') && selectedIds.length) { event.preventDefault(); deleteSelectedClips(); return; }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a' && target?.closest('[data-timeline-area="true"]')) {
+        event.preventDefault();
+        setSelectedIds([...v1Clips, ...v2Overlays, ...textClips, ...a1Clips].map((clip) => clip.id)); return;
+      }
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       if (event.key.toLowerCase() === 'z') { event.preventDefault(); event.shiftKey ? redoTimeline() : undoTimeline(); }
       else if (event.key.toLowerCase() === 'y') { event.preventDefault(); redoTimeline(); }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [undoTimeline, redoTimeline]);
+  }, [undoTimeline, redoTimeline, selectedIds, v1Clips, v2Overlays, textClips, a1Clips]);
 
   // Persist the editable timeline locally so refreshes do not discard the user's work.
   useEffect(() => {
@@ -807,6 +814,17 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
     if (didSplit) setSelected(null);
   };
 
+  const deleteSelectedClips = () => {
+    if (!selectedIds.length) return;
+    const ids = new Set(selectedIds);
+    setV1Clips((p) => p.filter((c) => !ids.has(c.id)));
+    setV2Overlays((p) => p.filter((c) => !ids.has(c.id)));
+    setTextClips((p) => p.filter((c) => !ids.has(c.id)));
+    setA1Clips((p) => p.filter((c) => !ids.has(c.id)));
+    setSelected(null);
+    setSelectedIds([]);
+  };
+
   const deleteSelectedClip = () => {
     if (!selected) return;
     if (selected.track === 'v1') setV1Clips((p) => p.filter((c) => c.id !== selected.id));
@@ -1140,6 +1158,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                     onPointerDown={(e) => {
                       e.stopPropagation();
                       setSelected({ track: 't1', id: txt.id });
+                        setSelectedIds((prev) => (e.ctrlKey || e.metaKey || e.shiftKey)
+                          ? (prev.includes(txt.id) ? prev.filter((itemId) => itemId !== txt.id) : [...prev, txt.id])
+                          : [txt.id]);
                       setStageDrag({
                         track: 't1',
                         id: txt.id,
@@ -1230,6 +1251,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
+              {selectedIds.length > 0 && <div className="flex items-center gap-2 rounded border border-sky-500/30 bg-sky-500/10 px-2 py-1"><span className="text-[11px] text-sky-200">تحديد {selectedIds.length} عنصر</span><button type="button" onClick={deleteSelectedClips} className="rounded bg-rose-600 px-2 py-1 text-[11px] text-white">حذف المحدد</button><button type="button" onClick={() => setSelectedIds([])} className="rounded border border-slate-600 px-2 py-1 text-[11px] text-slate-200">إلغاء</button></div>}
               <button type="button" onClick={undoTimeline} title="تراجع (Ctrl+Z)" className="rounded-md border border-[#344054] px-3 py-1.5 text-xs text-slate-200">↶ تراجع</button>
               <button type="button" onClick={redoTimeline} title="إعادة (Ctrl+Y)" className="rounded-md border border-[#344054] px-3 py-1.5 text-xs text-slate-200">↷ إعادة</button>
               <button type="button" onClick={applyTextStyleToAll} disabled={!textClips.length} className="rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-200 disabled:opacity-40">تطبيق إعدادات الخط على كل النصوص</button>
@@ -1910,7 +1932,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               </div>
             )}
             <div style={{ width: `${trackWidthPx}px`, minWidth: `${trackWidthPx}px` }}>
-              <div style={{ width: `${trackWidthPx}px` }} className="relative">
+              <div data-timeline-area="true" style={{ width: `${trackWidthPx}px` }} className="relative">
               {/* Time Ruler */}
               <div
                 onPointerDown={(e) => {
@@ -2054,6 +2076,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         setSelected({ track: 'v1', id: clip.id });
+                        setSelectedIds((prev) => (e.ctrlKey || e.metaKey || e.shiftKey)
+                          ? (prev.includes(clip.id) ? prev.filter((itemId) => itemId !== clip.id) : [...prev, clip.id])
+                          : [clip.id]);
                         setTimelineDrag({
                           track: 'v1',
                           id: clip.id,
@@ -2105,6 +2130,9 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                       onPointerDown={(e) => {
                         e.stopPropagation();
                         setSelected({ track: 'a1', id: aud.id });
+                        setSelectedIds((prev) => (e.ctrlKey || e.metaKey || e.shiftKey)
+                          ? (prev.includes(aud.id) ? prev.filter((itemId) => itemId !== aud.id) : [...prev, aud.id])
+                          : [aud.id]);
                         setTimelineDrag({
                           track: 'a1',
                           id: aud.id,

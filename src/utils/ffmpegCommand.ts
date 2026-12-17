@@ -384,7 +384,8 @@ function resolutionHeight(res: QualityConfig['resolution']): number | null {
 export function buildFfmpegArgs(params: {
   inputPath: string;
   outputPath: string;
-  media: Pick<MediaItem, 'hasVideo' | 'hasAudio' | 'durationSec' | 'videoCodec' | 'audioCodec'>;
+  media: Pick<MediaItem, 'hasVideo' | 'hasAudio' | 'durationSec' | 'videoCodec' | 'audioCodec'> &
+    Partial<Pick<MediaItem, 'kind'>>;
   mode: OperationMode;
   trim: TrimConfig;
   quality: QualityConfig;
@@ -397,15 +398,24 @@ export function buildFfmpegArgs(params: {
   const meta = getFormatMeta(quality.targetFormat);
   const isAudioOnlyOutput = Boolean(meta?.audioOnly);
   const isAnimatedImage = quality.targetFormat === 'gif' || quality.targetFormat === 'webp';
+  const isStillImage = media.kind === 'image';
 
-  if (isTrimActive && trim.precision === 'lossless_copy') {
+  // A still image has no timeline to seek within. Trimming it keeps the source
+  // image unchanged; exporting it into a video format loops it for the chosen span.
+  if (isStillImage && mode === 'trim') {
+    args.push('-i', inputPath, '-frames:v', '1', '-c:v', 'copy', outputPath);
+    return args;
+  }
+
+  if (isTrimActive && trim.precision === 'lossless_copy' && !isStillImage) {
     args.push('-ss', formatTimecode(trim.startSec));
     args.push('-to', formatTimecode(trim.endSec));
   }
 
+  if (isStillImage) args.push('-loop', '1');
   args.push('-i', inputPath);
 
-  if (isTrimActive && trim.precision === 'frame_accurate') {
+  if (isTrimActive && trim.precision === 'frame_accurate' && !isStillImage) {
     args.push('-ss', formatTimecode(trim.startSec));
     args.push('-to', formatTimecode(trim.endSec));
   }
@@ -466,6 +476,13 @@ export function buildFfmpegArgs(params: {
     return args;
   }
 
+  if (isStillImage) {
+    const imageDuration = isTrimActive
+      ? Math.max(0.1, trim.endSec - trim.startSec)
+      : Math.max(0.1, media.durationSec || 1);
+    args.push('-t', imageDuration.toFixed(3));
+  }
+
   if (isAnimatedImage) {
     const targetFps = quality.fps === 'original' ? 15 : Math.min(30, quality.fps);
     const scaleH = resolutionHeight(quality.resolution) ?? 480;
@@ -494,7 +511,7 @@ export function buildFfmpegArgs(params: {
     return args;
   }
 
-  if (isAudioOnlyOutput || !media.hasVideo) {
+  if (isAudioOnlyOutput || (!media.hasVideo && !isStillImage)) {
     args.push('-vn');
   } else {
     const effectiveVideoMode = quality.videoMode;

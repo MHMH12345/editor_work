@@ -1293,8 +1293,8 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               <button type="button" onClick={applyTextStyleToAll} disabled={!textClips.length} className="rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-200 disabled:opacity-40">تطبيق إعدادات الخط على كل النصوص</button>
             </div>
 
-            {/* Bulk narration script builder */}
-            <div className="space-y-2 rounded-lg border border-amber-500/30 bg-[#101722] p-3">
+            {/* Bulk narration script builder: show only when no non-text item is selected. */}
+            {(!selected || selectedT1) && <div className="space-y-2 rounded-lg border border-amber-500/30 bg-[#101722] p-3">
               <div className="text-xs font-bold text-amber-300">إنشاء نصوص من سكربت كامل</div>
               <label className="flex items-center justify-center gap-2 rounded-md border border-dashed border-amber-500/50 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 cursor-pointer hover:bg-amber-500/15">
                 <Upload className="w-3.5 h-3.5" />
@@ -1343,7 +1343,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                 <button type="button" onClick={generateScriptTextClips} disabled={!scriptText.trim()} className="flex-1 rounded-md bg-amber-500 px-3 py-1.5 text-xs font-bold text-[#111827] disabled:opacity-40">إنشاء وتوزيع الجمل على التايم لاين</button>
               </div>
               <p className="text-[10px] text-slate-500">يدعم TXT بالتوقيت [د:ث] لتحديد بداية ونهاية كل جملة تلقائياً، أو أسطر مرقّمة تُوزّع حسب المدة المحددة.</p>
-            </div>
+            </div>}
 
             {/* Text Inspector */}
             {selectedT1 && (
@@ -1537,7 +1537,7 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
                     type="range"
                     dir="ltr"
                     min={8}
-                    max={80}
+                    max={100}
                     value={selectedV2.wPct}
                     onChange={(e) =>
                       setV2Overlays((p) =>

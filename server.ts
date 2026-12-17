@@ -702,7 +702,7 @@ async function restoreUploadedMedia() {
     const filePath = path.join(UPLOADS_DIR, filename);
     if (!fs.statSync(filePath).isFile()) continue;
     const id = path.basename(filename, path.extname(filename));
-    const metadataPath = path.join(UPLOADS_DIR, `${id}.json`);
+    const metadataPath = path.join(UPLOADS_DIR, id + '.json');
     let originalName = filename;
     try {
       if (fs.existsSync(metadataPath)) {
@@ -712,7 +712,26 @@ async function restoreUploadedMedia() {
       const item = await probeMedia(filePath, id, originalName, false);
       mediaStore.set(id, { item, filePath });
     } catch (err) {
-      console.error(`Could not restore uploaded media "${filename}":`, (err as Error).message);
+      console.error('Could not restore uploaded media "' + filename + '":', (err as Error).message);
+    }
+  }
+
+  // Completed exports are kept outside uploads; restore them so the media library
+  // does not appear to lose rendered files after a server restart.
+  const outputFiles = fs.readdirSync(OUTPUTS_DIR).filter((name) => {
+    const filePath = path.join(OUTPUTS_DIR, name);
+    return fs.statSync(filePath).isFile() && !name.endsWith('.tmp');
+  });
+  for (const filename of outputFiles) {
+    const filePath = path.join(OUTPUTS_DIR, filename);
+    const baseName = path.basename(filename, path.extname(filename));
+    const jobId = baseName.match(/([a-f0-9]{8})$/i)?.[1];
+    const id = jobId ? 'out-' + jobId : 'out-' + baseName;
+    try {
+      const item = await probeMedia(filePath, id, filename, false);
+      mediaStore.set(id, { item, filePath });
+    } catch (err) {
+      console.error('Could not restore output "' + filename + '":', (err as Error).message);
     }
   }
 }

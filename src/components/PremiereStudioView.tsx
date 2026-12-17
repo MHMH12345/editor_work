@@ -5,6 +5,7 @@ import {
   Image as ImageIcon,
   Layers,
   Move,
+  Maximize2,
   Music,
   Pause,
   Play,
@@ -922,17 +923,26 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
               <Clapperboard className="w-4 h-4 text-amber-400" />
               <span>شاشة العرض والتصميم المباشر</span>
             </span>
-            <span className="text-[11px] text-slate-400 flex items-center gap-1">
-              <Move className="w-3.5 h-3.5 text-amber-400" />
-              <span>اسحب النص أو الـ GIF بالماوس لتغيير موقعه</span>
-            </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              <label className="flex items-center gap-2 text-[11px] text-slate-300">
+                <span>أبعاد الفيديو</span>
+                <select dir="rtl" value={resolution} onChange={(e) => setResolution(e.target.value as ComposeResolution)} className="bg-[#121722] border border-[#30394A] rounded-md px-2 py-1.5 text-slate-100 outline-none focus:border-amber-500">
+                  <option value="720p">HD 720p · 16:9</option>
+                  <option value="1080p">Full HD 1080p · 16:9</option>
+                  <option value="vertical_1080">عمودي · 9:16</option>
+                  <option value="square_1080">مربع · 1:1</option>
+                  <option value="2160p">4K UHD · 16:9</option>
+                </select>
+              </label>
+              <span className="text-[11px] text-slate-400 flex items-center gap-1"><Move className="w-3.5 h-3.5 text-amber-400" /><span>اسحب النص أو الـ GIF لتغيير موقعه</span></span>
+            </div>
           </div>
 
           <div className="flex-1 min-h-0 flex items-center justify-center p-3 overflow-hidden">
             <div
               ref={stageRef}
               dir="ltr"
-              className={`relative bg-black border border-[#273145] rounded-lg overflow-hidden shadow-xl select-none ${
+              className={`relative bg-black border border-[#273145] rounded-lg overflow-hidden shadow-xl select-none fullscreen:!w-screen fullscreen:!h-screen fullscreen:!max-w-none fullscreen:!max-h-none fullscreen:!aspect-auto fullscreen:!rounded-none ${
                 resolution === 'vertical_1080'
                   ? 'h-full max-h-[340px] aspect-[9/16]'
                   : resolution === 'square_1080'
@@ -1056,47 +1066,34 @@ export const PremiereStudioView: React.FC<PremiereStudioViewProps> = ({
             </div>
           </div>
 
-          {/* Monitor Transport Controls (LTR) */}
-          <div
-            dir="ltr"
-            className="px-4 py-2 border-t border-[#1A212E] bg-[#0E131C] flex items-center justify-between gap-3"
-          >
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  if (isPlaying) {
-                    v1VideoRef.current?.pause();
-                    audioRefsMap.current.forEach((el) => el.pause());
-                    setIsPlaying(false);
-                    return;
-                  }
-                  if (playheadSec >= totalDurationSec - 0.01) setPlayheadSec(0);
-                  setIsPlaying(true);
-                }}
-                aria-label={isPlaying ? 'إيقاف مؤقت' : 'تشغيل المونتاج'}
-                className="w-8 h-8 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0E14] flex items-center justify-center cursor-pointer"
-              >
-                {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsPlaying(false);
-                  setPlayheadSec(0);
-                }}
-                aria-label="العودة للبداية"
-                className="p-1.5 rounded-md text-slate-300 hover:text-white hover:bg-[#1B2434] cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="font-mono-tabular text-xs bg-[#121722] border border-[#232B3A] px-3 py-1 rounded-md">
+          {/* Monitor Transport Controls */}
+          <div dir="ltr" className="px-4 py-2 border-t border-[#1A212E] bg-[#0E131C] flex items-center gap-3">
+            <div className="font-mono-tabular text-xs bg-[#121722] border border-[#232B3A] px-3 py-2 rounded-md whitespace-nowrap">
               <span className="text-amber-400 font-semibold">{formatTimecode(playheadSec)}</span>
               <span className="text-slate-500 mx-1.5">/</span>
               <span className="text-slate-300">{formatTimecode(totalDurationSec)}</span>
             </div>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => {
+                if (isPlaying) { v1VideoRef.current?.pause(); audioRefsMap.current.forEach((el) => el.pause()); setIsPlaying(false); return; }
+                if (playheadSec >= totalDurationSec - 0.01) setPlayheadSec(0);
+                setIsPlaying(true);
+              }} aria-label={isPlaying ? 'إيقاف مؤقت' : 'تشغيل المونتاج'} className="w-9 h-9 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0E14] flex items-center justify-center cursor-pointer">
+                {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current" />}
+              </button>
+              <button type="button" onClick={() => { setIsPlaying(false); setPlayheadSec(0); }} aria-label="العودة للبداية" className="w-9 h-9 rounded-lg text-slate-300 hover:text-white hover:bg-[#1B2434] flex items-center justify-center cursor-pointer">
+                <RotateCcw className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1" />
+            <button type="button" onClick={() => {
+              const stage = stageRef.current;
+              if (!stage) return;
+              if (document.fullscreenElement) void document.exitFullscreen();
+              else void stage.requestFullscreen?.();
+            }} aria-label="تكبير شاشة المعاينة" title="تكبير شاشة المعاينة" className="w-9 h-9 rounded-lg border border-[#30394A] bg-[#141A26] hover:bg-[#202A3B] text-amber-300 flex items-center justify-center cursor-pointer">
+              <Maximize2 className="w-4 h-4" />
+            </button>
           </div>
         </section>
 
